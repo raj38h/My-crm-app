@@ -1,0 +1,138 @@
+import {
+  companyFromJson, contactFromJson, visitFromJson, visitToJson,
+  type Company, type Contact, type Profile, type Visit, type VisitRow,
+} from './model.ts'
+
+const BASE = 'https://xngisheppihkqfvtarxw.supabase.co'
+// Publishable (public) key, same one the Android app ships with.
+const KEY = 'sb_publishable_B3ujPMyChCKQuSJ6v4dqIg_Haf-tmgv'
+const STORE = 'visitplan.session'
+
+interface Session { access_token: string; refresh_token: string; expires_at: number; email: string }
+
+export class ApiError extends Error {}
+
+function load(): Session | null {
+  try { return JSON.parse(localStorage.getItem(STORE) || 'null') } catch { return null }
+}
+function save(o: any, fallbackEmail = '') {
+  const s: Session = {
+    access_token: o.access_token,
+    refresh_token: o.refresh_token,
+    expires_at: Math.floor(Date.now() / 1000) + (o.expires_in ?? 3600) - 60,
+    email: o.user?.email ?? fallbackEmail,
+  }
+  localStorage.setItem(STORE, JSON.stringify(s))
+}
+
+export const isSignedIn = () => load() !== null
+export const signedInEmail = () => load()?.email ?? ''
+export const signOut = () => localStorage.removeItem(STORE)
+
+async function raw(method: string, path: string, body?: unknown, token?: string, headers: Record<string, string> = {}) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: {
+      apikey: KEY,
+      Authorization: `Bearer ${token ?? KEY}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  if (!res.ok) {
+    let msg = ''
+    try { const o = JSON.parse(text); msg = o.msg || o.message || o.error_description || o.error || '' } catch { /* not json */ }
+    if (res.status === 401 && token) { signOut(); throw new ApiError('Session expired. Please sign in again.') }
+    throw new ApiError(msg || `Request failed (${res.status})`)
+  }
+  return text ? JSON.parse(text) : null
+}
+
+async function token(): Promise<string> {
+  const s = load()
+  if (!s) throw new ApiError('Please sign in again')
+  if (Date.now() / 1000 < s.expires_at) return s.access_token
+  const o = await raw('POST', '/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh_token })
+  save(o, s.email)
+  return o.access_token
+}
+
+async function req(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+  return raw(method, path, body, await token(), headers)
+}
+
+export async function signIn(email: string, password: string) {
+  save(await raw('POST', '/auth/v1/token?grant_type=password', { email, password }), email)
+}
+
+export async function companies(): Promise<Company[]> {
+  return (await req('GET', '/rest/v1/companies?select=*&order=sr.asc.nullslast,name.asc')).map(companyFromJson)
+}
+
+export async function contacts(): Promise<Contact[]> {
+  return (await req('GET', '/rest/v1/contacts?select=id,company_id,name,designation,phone,email&order=name.asc')).map(contactFromJson)
+}
+
+export async function saveContact(c: Contact, isNew: boolean) {
+  const o = { company_id: c.companyId, name: c.name.trim(), designation: c.designation.trim(), phone: c.phone.trim(), email: c.email.trim() }
+  if (isNew) await req('POST', '/rest/v1/contacts', o)
+  else await req('PATCH', `/rest/v1/contacts?id=eq.${c.id}`, o)
+}
+
+export async function deleteContact(id: string) { await req('DELETE', `/rest/v1/contacts?id=eq.${id}`) }
+
+export async function saveCompany(c: Company, isNew: boolean) {
+  const o = {
+    name: c.name.trim(), customer_type: c.customerType, contact_name: c.contactName.trim(), designation: c.designation.trim(),
+    consultant: c.consultant.trim(), crm_account_no: c.crmAccountNo.trim().toUpperCase() || null, industry: c.industry.trim(),
+    sub_industry: c.subIndustry.trim(), cin: c.cin.trim().toUpperCase(), gstin: c.gstin.trim().toUpperCase(),
+  }
+  if (isNew) await req('POST', '/rest/v1/companies', o)
+  else await req('PATCH', `/rest/v1/companies?id=eq.${c.id}`, o)
+}
+
+export async function deleteCompany(id: string) { await req('DELETE', `/rest/v1/companies?id=eq.${id}`) }
+
+export async function lastVisit(companyId: string, before: string): Promise<Visit | null> {
+  const arr = await req('GET', `/rest/v1/visits?select=*&company_id=eq.${companyId}&plan_date=lt.${before}&order=plan_date.desc&limit=1`)
+  return arr.length ? visitFromJson(arr[0]) : null
+}
+
+export async function allVisits(): Promise<VisitRow[]> {
+  const arr = await req('GET', '/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback&order=plan_date.asc,seq.asc')
+  return arr.map((o: any) => ({
+    date: o.plan_date, companyId: o.company_id ?? null, companyName: o.company_name ?? '', stage: o.visit_stage ?? '',
+    contact: o.contact_name ?? '', designation: o.designation ?? '', status: o.status ?? '', feedback: o.feedback ?? '',
+  }))
+}
+
+export async function profile(): Promise<Profile> {
+  const arr = await req('GET', '/rest/v1/profile?select=*')
+  const o = arr[0] ?? {}
+  return { empId: o.emp_id ?? '', ownerName: o.owner_name ?? '', quarter: o.quarter ?? '' }
+}
+
+export async function saveProfile(p: Profile) {
+  await req('POST', '/rest/v1/profile?on_conflict=user_id',
+    { emp_id: p.empId.trim(), owner_name: p.ownerName.trim(), quarter: p.quarter.trim() },
+    { Prefer: 'resolution=merge-duplicates,return=minimal' })
+}
+
+export async function visitsFor(date: string): Promise<Visit[]> {
+  return (await req('GET', `/rest/v1/visits?select=*&plan_date=eq.${date}&order=seq.asc`)).map(visitFromJson)
+}
+
+/** Replaces the day's plan with these visits and remembers contacts on each company (same as the phone app). */
+export async function savePlan(date: string, visits: Visit[]) {
+  await req('DELETE', `/rest/v1/visits?plan_date=eq.${date}&crm_event_id=is.null`)
+  if (visits.length) await req('POST', '/rest/v1/visits', visits.map((v, i) => visitToJson(v, date, i + 1)))
+  for (const v of visits) {
+    if (!v.companyId) continue
+    await req('PATCH', `/rest/v1/companies?id=eq.${v.companyId}`, {
+      customer_type: v.customerType, contact_name: v.contactName.trim(), designation: v.designation.trim(), consultant: v.consultant.trim(),
+    })
+  }
+}

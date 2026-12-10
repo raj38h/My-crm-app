@@ -1,0 +1,127 @@
+export interface Company {
+  id: string
+  name: string
+  customerType: string
+  contactName: string
+  designation: string
+  consultant: string
+  crmAccountNo: string
+  industry: string
+  subIndustry: string
+  annualRevenue: number | null
+  employees: number | null
+  cin: string
+  gstin: string
+  monthPlan: string
+  sr: number | null
+}
+
+export interface Contact {
+  id: string
+  companyId: string | null
+  name: string
+  designation: string
+  phone: string
+  email: string
+}
+
+export interface Visit {
+  companyId: string | null
+  companyName: string
+  customerType: string
+  visitStage: string
+  meetingTime: string
+  contactName: string
+  designation: string
+  consultant: string
+  status: string
+  feedback: string
+  nextAction: string
+  nextDate: string
+  contactPhone: string
+  contactEmail: string
+}
+
+export interface Profile { empId: string; ownerName: string; quarter: string }
+
+export interface VisitRow {
+  date: string // yyyy-mm-dd
+  companyId: string | null
+  companyName: string
+  stage: string
+  contact: string
+  designation: string
+  status: string
+  feedback: string
+}
+
+export const VISIT_STAGES = [
+  'Introduction', 'Requirement Discussion', 'Demo', 'Proposal / Quotation', 'Follow-up',
+  'Negotiation', 'Order Closing', 'Payment Follow-up', 'Installation / Service', 'Relationship Visit',
+]
+export const VISIT_STATUSES = ['Visited', 'Not Visited', 'Rescheduled', 'Cancelled']
+/** Visits with these statuses did not happen, so they stay out of the sheets. */
+export const NOT_HELD = new Set(['Not Visited', 'Rescheduled', 'Cancelled'])
+
+export function emptyCompany(): Company {
+  return {
+    id: '', name: '', customerType: 'New', contactName: '', designation: '', consultant: '', crmAccountNo: '',
+    industry: '', subIndustry: '', annualRevenue: null, employees: null, cin: '', gstin: '', monthPlan: '', sr: null,
+  }
+}
+
+export function visitFromCompany(c: Company): Visit {
+  return {
+    companyId: c.id, companyName: c.name, customerType: c.customerType || 'Existing', visitStage: '', meetingTime: '',
+    contactName: c.contactName, designation: c.designation, consultant: c.consultant,
+    status: '', feedback: '', nextAction: '', nextDate: '', contactPhone: '', contactEmail: '',
+  }
+}
+
+const s = (v: unknown) => (v === null || v === undefined ? '' : String(v))
+const n = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v))
+
+export function companyFromJson(o: any): Company {
+  return {
+    id: o.id, name: s(o.name), customerType: s(o.customer_type) || 'Existing', contactName: s(o.contact_name),
+    designation: s(o.designation), consultant: s(o.consultant), crmAccountNo: s(o.crm_account_no), industry: s(o.industry),
+    subIndustry: s(o.sub_industry), annualRevenue: n(o.annual_revenue), employees: n(o.employees), cin: s(o.cin),
+    gstin: s(o.gstin), monthPlan: s(o.month_plan), sr: n(o.sr),
+  }
+}
+
+export function contactFromJson(o: any): Contact {
+  return { id: o.id, companyId: o.company_id ?? null, name: s(o.name), designation: s(o.designation), phone: s(o.phone), email: s(o.email) }
+}
+
+export function visitFromJson(o: any): Visit {
+  return {
+    companyId: o.company_id ?? null, companyName: s(o.company_name), customerType: s(o.customer_type) || 'Existing',
+    visitStage: s(o.visit_stage), meetingTime: s(o.meeting_time), contactName: s(o.contact_name), designation: s(o.designation),
+    consultant: s(o.consultant), status: s(o.status), feedback: s(o.feedback), nextAction: s(o.next_action),
+    nextDate: s(o.next_date), contactPhone: s(o.contact_phone), contactEmail: s(o.contact_email),
+  }
+}
+
+export function visitToJson(v: Visit, planDate: string, seq: number) {
+  return {
+    plan_date: planDate, seq, company_id: v.companyId, company_name: v.companyName, customer_type: v.customerType,
+    visit_stage: v.visitStage, meeting_time: v.meetingTime, contact_name: v.contactName, designation: v.designation,
+    consultant: v.consultant, status: v.status, feedback: v.feedback, next_action: v.nextAction, next_date: v.nextDate,
+    contact_phone: v.contactPhone, contact_email: v.contactEmail,
+  }
+}
+
+/** yyyy-mm-dd -> dd-MM-yy */
+export function dmyShort(iso: string) {
+  const [y, m, d] = iso.split('-')
+  return `${d}-${m}-${y.slice(2)}`
+}
+export function dmyLong(iso: string) {
+  const [y, m, d] = iso.split('-')
+  return `${d}-${m}-${y}`
+}
+export function todayIso() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}

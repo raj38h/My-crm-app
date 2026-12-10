@@ -1,0 +1,42 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { planText, reportText } from './report.ts'
+import { visitFromCompany, emptyCompany } from './model.ts'
+import { verticalSheet, trackerSheet } from './sheets.ts'
+import { buildXlsx } from './xlsx.ts'
+
+const acme = { ...emptyCompany(), id: 'c1', name: 'Acme Ltd', crmAccountNo: 'ACC1', sr: 1 }
+
+test('plan text matches the phone app format', () => {
+  const v = { ...visitFromCompany(acme), visitStage: 'Demo', meetingTime: '11:00 AM', contactName: 'A Person', designation: 'Manager' }
+  assert.equal(planText('2026-12-10', [v]), [
+    "Today's Plan", 'Date: 10-12-26', '', '*01.Customer Name :*Acme Ltd', 'Type of Customer : New',
+    'Type of Visit/Stage : Demo', 'Meeting time : 11:00 AM', 'Contact Person Name : A Person', 'Designation : Manager',
+    'Consultant/Project Name:',
+  ].join('\n'))
+})
+
+test('report text has status, contact details and feedback', () => {
+  const v = { ...visitFromCompany(acme), feedback: 'Liked it', contactPhone: '999' }
+  const t = reportText('2026-12-10', [v], id => (id === 'c1' ? 'ACC1' : ''))
+  assert.match(t, /^Today's Report\nDate: 10-12-26/)
+  assert.match(t, /A\/C ID : ACC1\n/)
+  assert.match(t, /Visit Status : Visited\n/)
+  assert.match(t, /Contact No : 999\n/)
+  assert.match(t, /Feedback : Liked it\n/)
+})
+
+test('sheets skip visits that did not happen', () => {
+  const rows = [
+    { date: '2026-12-10', companyId: 'c1', companyName: 'Acme Ltd', stage: 'Demo', contact: 'A', designation: 'M', status: 'Visited', feedback: 'ok' },
+    { date: '2026-12-11', companyId: 'c1', companyName: 'Acme Ltd', stage: 'Demo', contact: 'A', designation: 'M', status: 'Cancelled', feedback: '' },
+  ]
+  const v = verticalSheet({ empId: '1', ownerName: 'O', quarter: 'Q3' }, [acme], rows)
+  assert.equal(v.rows.length, 2)
+  assert.equal(v.rows[1][14].text, '10-12-2026')
+  assert.equal(v.rows[1][16].text, '')
+  const t = trackerSheet([acme], rows)
+  assert.equal(t.rows.length, 3)
+  const bytes = buildXlsx([v, t])
+  assert.equal(bytes[0], 0x50) // "PK" zip header
+})

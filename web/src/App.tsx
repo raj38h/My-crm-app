@@ -1,0 +1,605 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import * as api from './api.ts'
+import {
+  NOT_HELD, VISIT_STAGES, VISIT_STATUSES, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  type Company, type Contact, type Profile, type Visit,
+} from './model.ts'
+import { planText, reportText } from './report.ts'
+import { trackerSheet, verticalSheet } from './sheets.ts'
+import { buildXlsx } from './xlsx.ts'
+
+type Tab = 'plan' | 'report' | 'companies' | 'contacts'
+
+const APK_URL = 'https://github.com/raj38h/My-crm-app/releases/latest'
+
+function niceDate(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+}
+function greeting() {
+  const h = new Date().getHours()
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+}
+/** "14:30" -> "2:30 PM" */
+function to12(t: string) {
+  if (!t) return ''
+  const [h, m] = t.split(':').map(Number)
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
+/** "2:30 PM" -> "14:30" */
+function to24(t: string) {
+  const m = t.match(/^(\d{1,2}):(\d{2})\s*([AP]M)$/i)
+  if (!m) return ''
+  let h = Number(m[1]) % 12
+  if (m[3].toUpperCase() === 'PM') h += 12
+  return `${String(h).padStart(2, '0')}:${m[2]}`
+}
+/** dd-MM-yy <-> yyyy-mm-dd */
+function shortToIso(s: string) {
+  const m = s.match(/^(\d{2})-(\d{2})-(\d{2})$/)
+  return m ? `20${m[3]}-${m[2]}-${m[1]}` : ''
+}
+
+export default function App() {
+  const [signedIn, setSignedIn] = useState(api.isSignedIn())
+  const [tab, setTab] = useState<Tab>('plan')
+  const [date, setDate] = useState(todayIso())
+  const [companies, setCompanies] = useState<Company[]>([])
+  const [contacts, setContacts] = useState<Contact[]>([])
+  const [plan, setPlan] = useState<Visit[]>([])
+  const [report, setReport] = useState<Visit[]>([])
+  const [busy, setBusy] = useState(0)
+  const [toast, setToast] = useState('')
+  const [review, setReview] = useState<null | { kind: 'plan' | 'report'; text: string }>(null)
+
+  const say = useCallback((msg: string) => {
+    setToast(msg)
+    window.setTimeout(() => setToast(t => (t === msg ? '' : t)), 3500)
+  }, [])
+
+  const run = useCallback(async (fn: () => Promise<void>) => {
+    setBusy(b => b + 1)
+    try { await fn() } catch (e) {
+      say(e instanceof Error ? e.message : 'Something went wrong')
+      if (!api.isSignedIn()) setSignedIn(false)
+    } finally { setBusy(b => b - 1) }
+  }, [say])
+
+  const reloadCompanies = useCallback(() => run(async () => setCompanies(await api.companies())), [run])
+  const reloadContacts = useCallback(() => run(async () => setContacts(await api.contacts())), [run])
+
+  useEffect(() => {
+    if (!signedIn) return
+    reloadCompanies()
+    reloadContacts()
+  }, [signedIn, reloadCompanies, reloadContacts])
+
+  // Load the saved plan (and the report, which starts from it) whenever the date changes.
+  useEffect(() => {
+    if (!signedIn) return
+    run(async () => {
+      const saved = await api.visitsFor(date)
+      setPlan(saved)
+      setReport(saved)
+    })
+  }, [signedIn, date, run])
+
+  const accountNo = useCallback((id: string | null) => companies.find(c => c.id === id)?.crmAccountNo ?? '', [companies])
+  const contactsFor = useCallback((id: string | null) => contacts.filter(c => c.companyId && c.companyId === id), [contacts])
+
+  // Report rows: default status Visited, phone/email from saved contacts.
+  const reportRows = useMemo(() => report.map(v => {
+    const c = contactsFor(v.companyId).find(p => p.name.toLowerCase() === v.contactName.toLowerCase())
+    return { ...v, status: v.status || 'Visited', contactPhone: v.contactPhone || c?.phone || '', contactEmail: v.contactEmail || c?.email || '' }
+  }), [report, contactsFor])
+
+  function toggle(c: Company) {
+    if (plan.some(v => v.companyId === c.id)) { setPlan(plan.filter(v => v.companyId !== c.id)); return }
+    let v = visitFromCompany(c)
+    const people = contactsFor(c.id)
+    if (!v.contactName && people.length) v = { ...v, contactName: people[0].name, designation: v.designation || people[0].designation }
+    setPlan(p => [...p, v])
+    api.lastVisit(c.id, date).then(last => {
+      if (!last) return
+      setPlan(p => p.map(x => x.companyId !== c.id ? x : {
+        ...x,
+        visitStage: x.visitStage || last.visitStage,
+        consultant: x.consultant || last.consultant,
+        contactName: x.contactName || last.contactName,
+        designation: x.designation || last.designation,
+      }))
+    }).catch(() => {})
+  }
+
+  async function saveAndSend(kind: 'plan' | 'report', text: string, send: boolean) {
+    await run(async () => {
+      const list = kind === 'plan' ? plan : reportRows
+      await api.savePlan(date, list)
+      const saved = await api.visitsFor(date)
+      setPlan(saved); setReport(saved)
+      setCompanies(await api.companies())
+      if (send) window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener')
+      else say(kind === 'plan' ? 'Plan saved' : 'Report saved')
+      setReview(null)
+    })
+  }
+
+  if (!signedIn) return <Login onDone={() => setSignedIn(true)} />
+
+  return (
+    <div className="app">
+      <header className="hero">
+        <div className="hero-inner">
+          <div className="hero-top">
+            <div className="brand"><img src="/icon.svg" alt="" /> Visit Plan</div>
+            <nav className="tabs">
+              {([['plan', "Today's Plan"], ['report', 'Day report'], ['companies', 'Companies'], ['contacts', 'Contacts']] as [Tab, string][])
+                .map(([t, label]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label}</button>)}
+            </nav>
+            <div className="hero-right">
+              <a className="ghost" href={APK_URL} target="_blank" rel="noopener">Android app</a>
+              <button className="ghost" onClick={() => { api.signOut(); setSignedIn(false) }}>Sign out</button>
+            </div>
+          </div>
+          {(tab === 'plan' || tab === 'report') && (
+            <div className="hero-title">
+              <div>
+                <div className="greet">{greeting()}</div>
+                <h1>{tab === 'plan' ? "Today's Plan" : "Today's Report"}</h1>
+              </div>
+              <label className="date-pill">
+                <span>📅 {niceDate(date)}</span>
+                <input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} />
+              </label>
+            </div>
+          )}
+        </div>
+        {busy > 0 && <div className="bar" />}
+      </header>
+
+      <main className="main">
+        {tab === 'plan' && (
+          <PlanView
+            companies={companies} plan={plan} setPlan={setPlan} toggle={toggle} contactsFor={contactsFor} accountNo={accountNo}
+            onAddCompany={name => run(async () => {
+              await api.saveCompany({ ...emptyCompany(), name }, true)
+              const list = await api.companies()
+              setCompanies(list)
+              const c = list.find(x => x.name === name)
+              if (c) toggle(c)
+            })}
+            onReview={() => setReview({ kind: 'plan', text: planText(date, plan) })}
+          />
+        )}
+        {tab === 'report' && (
+          <ReportView
+            rows={reportRows} setRows={setReport} contactsFor={contactsFor} accountNo={accountNo}
+            goPlan={() => setTab('plan')}
+            onReview={() => setReview({ kind: 'report', text: reportText(date, reportRows, accountNo) })}
+          />
+        )}
+        {tab === 'companies' && <CompaniesView companies={companies} reload={reloadCompanies} run={run} say={say} />}
+        {tab === 'contacts' && <ContactsView contacts={contacts} companies={companies} reload={reloadContacts} run={run} />}
+      </main>
+
+      {review && (
+        <Modal title={review.kind === 'plan' ? 'Final plan' : 'Final report'} onClose={() => setReview(null)} wide>
+          <p className="muted">Edit anything, then send.</p>
+          <textarea className="final" value={review.text} onChange={e => setReview({ ...review, text: e.target.value })} />
+          <div className="row gap end">
+            <button className="btn soft" onClick={() => setReview({
+              ...review, text: review.kind === 'plan' ? planText(date, plan) : reportText(date, reportRows, accountNo),
+            })}>Reset</button>
+            <button className="btn soft" onClick={() => { navigator.clipboard.writeText(review.text); say('Copied') }}>Copy</button>
+            <button className="btn soft" disabled={busy > 0} onClick={() => saveAndSend(review.kind, review.text, false)}>Save only</button>
+            <button className="btn wa" disabled={busy > 0 || !review.text.trim()} onClick={() => saveAndSend(review.kind, review.text, true)}>
+              Save &amp; send on WhatsApp
+            </button>
+          </div>
+        </Modal>
+      )}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}
+
+// ---------------- Login ----------------
+
+function Login({ onDone }: { onDone: () => void }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="login">
+      <form className="login-card" onSubmit={async e => {
+        e.preventDefault(); setBusy(true); setErr('')
+        try { await api.signIn(email.trim(), password); onDone() } catch (x) { setErr(x instanceof Error ? x.message : 'Sign in failed') } finally { setBusy(false) }
+      }}>
+        <img src="/icon.svg" alt="" className="login-icon" />
+        <h1>Visit Plan</h1>
+        <p className="muted">Sign in with the same account as the phone app.</p>
+        <input className="input" type="email" placeholder="Email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
+        <input className="input" type="password" placeholder="Password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+        {err && <div className="err">{err}</div>}
+        <button className="btn primary big" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      </form>
+    </div>
+  )
+}
+
+// ---------------- Plan ----------------
+
+function PlanView(p: {
+  companies: Company[]; plan: Visit[]; setPlan: (f: (v: Visit[]) => Visit[]) => void; toggle: (c: Company) => void
+  contactsFor: (id: string | null) => Contact[]; accountNo: (id: string | null) => string
+  onAddCompany: (name: string) => void; onReview: () => void
+}) {
+  const [q, setQ] = useState('')
+  const filtered = p.companies.filter(c => c.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const exact = p.companies.some(c => c.name.toLowerCase() === q.trim().toLowerCase())
+  const update = (i: number, v: Visit) => p.setPlan(list => list.map((x, j) => (j === i ? v : x)))
+  const move = (i: number, d: number) => p.setPlan(list => {
+    const j = i + d
+    if (j < 0 || j >= list.length) return list
+    const out = [...list]; const [x] = out.splice(i, 1); out.splice(j, 0, x); return out
+  })
+  return (
+    <div className="split">
+      <section className="panel pick">
+        <div className="panel-head">
+          <h2>Companies</h2>
+          <span className="chip sun">{p.plan.length} selected</span>
+        </div>
+        <input className="input search" placeholder="Search companies" value={q} onChange={e => setQ(e.target.value)} />
+        {q.trim() && !exact && <button className="link" onClick={() => { p.onAddCompany(q.trim()); setQ('') }}>+ Add new company “{q.trim()}”</button>}
+        <div className="pick-list">
+          {filtered.map(c => {
+            const idx = p.plan.findIndex(v => v.companyId === c.id)
+            return (
+              <button key={c.id} className={'pick-row' + (idx >= 0 ? ' on' : '')} onClick={() => p.toggle(c)}>
+                <span className="badge">{idx >= 0 ? String(idx + 1).padStart(2, '0') : <Initials name={c.name} />}</span>
+                <span className="pick-text">
+                  <span className="name">{c.name}</span>
+                  <span className="sub">{[c.crmAccountNo && `A/C ${c.crmAccountNo}`, c.industry].filter(Boolean).join(' · ')}</span>
+                </span>
+                <TypeTag type={c.customerType} />
+              </button>
+            )
+          })}
+          {!filtered.length && <div className="empty">No companies match.</div>}
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Visit details</h2>
+          <button className="btn primary" disabled={!p.plan.length} onClick={p.onReview}>Review final plan →</button>
+        </div>
+        {!p.plan.length && <div className="empty big">Pick the companies you'll visit today from the list.</div>}
+        <div className="cards">
+          {p.plan.map((v, i) => (
+            <div className="card" key={v.companyId ?? v.companyName}>
+              <div className="card-head">
+                <span className="badge solid">{String(i + 1).padStart(2, '0')}</span>
+                <div className="grow">
+                  <div className="name">{v.companyName}</div>
+                  {p.accountNo(v.companyId) && <div className="sub">CRM {p.accountNo(v.companyId)}</div>}
+                </div>
+                <button className="icon" title="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                <button className="icon" title="Move down" disabled={i === p.plan.length - 1} onClick={() => move(i, 1)}>↓</button>
+                <button className="icon" title="Remove" onClick={() => p.setPlan(l => l.filter((_, j) => j !== i))}>✕</button>
+              </div>
+              <div className="grid2">
+                <Field label="Type of customer">
+                  <div className="chips">{['New', 'Existing'].map(t =>
+                    <button key={t} className={'chip' + (v.customerType === t ? ' sel' : '')} onClick={() => update(i, { ...v, customerType: t })}>{t}</button>)}
+                  </div>
+                </Field>
+                <Field label="Meeting time">
+                  <input className="input" type="time" value={to24(v.meetingTime)} onChange={e => update(i, { ...v, meetingTime: to12(e.target.value) })} />
+                </Field>
+              </div>
+              <Field label="Type of visit / stage">
+                <input className="input" list="stages" value={v.visitStage} onChange={e => update(i, { ...v, visitStage: e.target.value })} />
+              </Field>
+              <ContactChips people={p.contactsFor(v.companyId)} v={v} onPick={c => update(i, { ...v, contactName: c.name, designation: c.designation || v.designation })} />
+              <div className="grid2">
+                <Field label="Contact person name"><input className="input" value={v.contactName} onChange={e => update(i, { ...v, contactName: e.target.value })} /></Field>
+                <Field label="Designation"><input className="input" value={v.designation} onChange={e => update(i, { ...v, designation: e.target.value })} /></Field>
+              </div>
+              <Field label="Consultant / project name"><input className="input" value={v.consultant} onChange={e => update(i, { ...v, consultant: e.target.value })} /></Field>
+            </div>
+          ))}
+        </div>
+        <datalist id="stages">{VISIT_STAGES.map(s => <option key={s} value={s} />)}</datalist>
+      </section>
+    </div>
+  )
+}
+
+// ---------------- Day report ----------------
+
+function ReportView(p: {
+  rows: Visit[]; setRows: (f: (v: Visit[]) => Visit[]) => void; contactsFor: (id: string | null) => Contact[]
+  accountNo: (id: string | null) => string; goPlan: () => void; onReview: () => void
+}) {
+  const update = (i: number, v: Visit) => p.setRows(() => p.rows.map((x, j) => (j === i ? v : x)))
+  if (!p.rows.length) return (
+    <div className="panel"><div className="empty big">
+      No plan saved for this date yet. <button className="link" onClick={p.goPlan}>Make today's plan</button>
+    </div></div>
+  )
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>What happened at each visit</h2>
+        <button className="btn primary" onClick={p.onReview}>Review report →</button>
+      </div>
+      <div className="cards two">
+        {p.rows.map((v, i) => (
+          <div className={'card' + (NOT_HELD.has(v.status) ? ' dim' : '')} key={(v.companyId ?? v.companyName) + i}>
+            <div className="card-head">
+              <span className="badge solid">{String(i + 1).padStart(2, '0')}</span>
+              <div className="grow">
+                <div className="name">{v.companyName}</div>
+                <div className="sub">{[p.accountNo(v.companyId) && `A/C ${p.accountNo(v.companyId)}`, v.customerType, v.visitStage, v.meetingTime].filter(Boolean).join(' · ')}</div>
+              </div>
+            </div>
+            <Field label="Visit status">
+              <div className="chips">{VISIT_STATUSES.map(s =>
+                <button key={s} className={'chip' + (v.status === s ? (s === 'Visited' ? ' sel' : ' warn') : '')} onClick={() => update(i, { ...v, status: s })}>{s}</button>)}
+              </div>
+            </Field>
+            <ContactChips people={p.contactsFor(v.companyId)} v={v} onPick={c => update(i, {
+              ...v, contactName: c.name, designation: c.designation || v.designation,
+              contactPhone: c.phone || v.contactPhone, contactEmail: c.email || v.contactEmail,
+            })} />
+            <div className="grid2">
+              <Field label="Contact person name"><input className="input" value={v.contactName} onChange={e => update(i, { ...v, contactName: e.target.value })} /></Field>
+              <Field label="Designation"><input className="input" value={v.designation} onChange={e => update(i, { ...v, designation: e.target.value })} /></Field>
+              <Field label="Contact no"><input className="input" type="tel" value={v.contactPhone} onChange={e => update(i, { ...v, contactPhone: e.target.value })} /></Field>
+              <Field label="Email ID"><input className="input" type="email" value={v.contactEmail} onChange={e => update(i, { ...v, contactEmail: e.target.value })} /></Field>
+            </div>
+            <Field label="Consultant / project name"><input className="input" value={v.consultant} onChange={e => update(i, { ...v, consultant: e.target.value })} /></Field>
+            <Field label="Feedback"><textarea className="input area" placeholder="What was discussed" value={v.feedback} onChange={e => update(i, { ...v, feedback: e.target.value })} /></Field>
+            <div className="grid2">
+              <Field label="Next action"><input className="input" value={v.nextAction} onChange={e => update(i, { ...v, nextAction: e.target.value })} /></Field>
+              <Field label="Next follow-up date">
+                <input className="input" type="date" value={shortToIso(v.nextDate)} onChange={e => update(i, { ...v, nextDate: e.target.value ? dmyShort(e.target.value) : '' })} />
+              </Field>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+// ---------------- Companies ----------------
+
+function download(name: string, bytes: Uint8Array) {
+  const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = name
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+}
+
+function CompaniesView(p: { companies: Company[]; reload: () => void; run: (f: () => Promise<void>) => Promise<void>; say: (s: string) => void }) {
+  const [q, setQ] = useState('')
+  const [edit, setEdit] = useState<null | { c: Company; isNew: boolean }>(null)
+  const [settings, setSettings] = useState<Profile | null>(null)
+  const list = p.companies.filter(c => (c.name + ' ' + c.crmAccountNo + ' ' + c.industry).toLowerCase().includes(q.trim().toLowerCase()))
+  const stamp = dmyShort(todayIso())
+
+  const exportSheet = (vertical: boolean) => p.run(async () => {
+    const [prof, rows, cos] = await Promise.all([api.profile(), api.allVisits(), api.companies()])
+    const sheet = vertical ? verticalSheet(prof, cos, rows) : trackerSheet(cos, rows)
+    const name = vertical ? `Key Accounts ${prof.quarter || 'List'} ${stamp}.xlsx` : `Visit Tracker ${stamp}.xlsx`
+    download(name.replace(/\//g, '-'), buildXlsx([sheet]))
+  })
+
+  return (
+    <section className="panel">
+      <div className="panel-head wrap">
+        <h2>Companies <span className="muted">· {p.companies.length}</span></h2>
+        <div className="row gap">
+          <button className="btn soft" onClick={() => exportSheet(true)}>⬇ Vertical sheet</button>
+          <button className="btn soft" onClick={() => exportSheet(false)}>⬇ Visit tracker</button>
+          <button className="btn soft" onClick={() => p.run(async () => setSettings(await api.profile()))}>Sheet settings</button>
+          <button className="btn primary" onClick={() => setEdit({ c: emptyCompany(), isNew: true })}>+ Add company</button>
+        </div>
+      </div>
+      <input className="input search" placeholder="Search name, A/C ID or industry" value={q} onChange={e => setQ(e.target.value)} />
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>#</th><th>Company</th><th>A/C ID</th><th>Type</th><th>Industry</th><th>Contact</th></tr></thead>
+          <tbody>
+            {list.map(c => (
+              <tr key={c.id} onClick={() => setEdit({ c, isNew: false })}>
+                <td className="muted">{c.sr ?? ''}</td>
+                <td className="strong">{c.name}</td>
+                <td>{c.crmAccountNo}</td>
+                <td><TypeTag type={c.customerType} /></td>
+                <td>{c.industry}</td>
+                <td>{[c.contactName, c.designation].filter(Boolean).join(' · ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {edit && (
+        <Modal title={edit.isNew ? 'Add company' : 'Edit company'} onClose={() => setEdit(null)}>
+          <CompanyForm initial={edit.c} onCancel={() => setEdit(null)}
+            onDelete={edit.isNew ? undefined : () => {
+              if (!confirm(`Delete ${edit.c.name}? Its past visits stay in the sheets.`)) return
+              p.run(async () => { await api.deleteCompany(edit.c.id); setEdit(null); p.reload() })
+            }}
+            onSave={c => p.run(async () => { await api.saveCompany(c, edit.isNew); setEdit(null); p.reload() })} />
+        </Modal>
+      )}
+      {settings && (
+        <Modal title="Sheet settings" onClose={() => setSettings(null)}>
+          <p className="muted">Used in the vertical sheet's Emp ID, Owner and Quarter columns.</p>
+          <Field label="Emp ID"><input className="input" value={settings.empId} onChange={e => setSettings({ ...settings, empId: e.target.value })} /></Field>
+          <Field label="Owner name"><input className="input" value={settings.ownerName} onChange={e => setSettings({ ...settings, ownerName: e.target.value })} /></Field>
+          <Field label="Quarter"><input className="input" value={settings.quarter} onChange={e => setSettings({ ...settings, quarter: e.target.value })} /></Field>
+          <div className="row gap end">
+            <button className="btn soft" onClick={() => setSettings(null)}>Cancel</button>
+            <button className="btn primary" onClick={() => p.run(async () => { await api.saveProfile(settings); setSettings(null); p.say('Sheet settings saved') })}>Save</button>
+          </div>
+        </Modal>
+      )}
+    </section>
+  )
+}
+
+function CompanyForm({ initial, onSave, onCancel, onDelete }: { initial: Company; onSave: (c: Company) => void; onCancel: () => void; onDelete?: () => void }) {
+  const [c, setC] = useState(initial)
+  const f = (k: keyof Company, label: string) => (
+    <Field label={label}><input className="input" value={String(c[k] ?? '')} onChange={e => setC({ ...c, [k]: e.target.value })} /></Field>
+  )
+  return (
+    <>
+      {f('name', 'Company name')}
+      <Field label="Type of customer">
+        <div className="chips">{['New', 'Existing'].map(t =>
+          <button key={t} className={'chip' + (c.customerType === t ? ' sel' : '')} onClick={() => setC({ ...c, customerType: t })}>{t}</button>)}
+        </div>
+      </Field>
+      <div className="grid2">
+        {f('crmAccountNo', 'A/C ID')}{f('industry', 'Industry')}
+        {f('contactName', 'Default contact')}{f('designation', 'Designation')}
+        {f('cin', 'CIN')}{f('gstin', 'GSTIN')}
+      </div>
+      {f('subIndustry', 'Sub-industry')}
+      {f('consultant', 'Consultant / project')}
+      <div className="row gap end">
+        {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}
+        <span className="grow" />
+        <button className="btn soft" onClick={onCancel}>Cancel</button>
+        <button className="btn primary" disabled={!c.name.trim()} onClick={() => onSave(c)}>Save</button>
+      </div>
+    </>
+  )
+}
+
+// ---------------- Contacts ----------------
+
+function ContactsView(p: { contacts: Contact[]; companies: Company[]; reload: () => void; run: (f: () => Promise<void>) => Promise<void> }) {
+  const [q, setQ] = useState('')
+  const [edit, setEdit] = useState<null | { c: Contact; isNew: boolean }>(null)
+  const coName = (id: string | null) => p.companies.find(c => c.id === id)?.name ?? ''
+  const list = p.contacts.filter(c => (c.name + ' ' + c.designation + ' ' + coName(c.companyId)).toLowerCase().includes(q.trim().toLowerCase()))
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Contacts <span className="muted">· {p.contacts.length}</span></h2>
+        <button className="btn primary" onClick={() => setEdit({ c: { id: '', companyId: null, name: '', designation: '', phone: '', email: '' }, isNew: true })}>+ Add contact</button>
+      </div>
+      <input className="input search" placeholder="Search name, designation or company" value={q} onChange={e => setQ(e.target.value)} />
+      <div className="contact-grid">
+        {list.map(c => (
+          <div className="card contact" key={c.id} onClick={() => setEdit({ c, isNew: false })}>
+            <div className="card-head">
+              <Initials name={c.name} />
+              <div className="grow">
+                <div className="name">{c.name}</div>
+                <div className="sub">{c.designation}</div>
+              </div>
+            </div>
+            <div className="sub strong">{coName(c.companyId) || 'No company'}</div>
+            <div className="row gap" onClick={e => e.stopPropagation()}>
+              {c.phone && <a className="chip" href={`tel:${c.phone}`}>📞 {c.phone}</a>}
+              {c.phone && <a className="chip" target="_blank" rel="noopener" href={`https://wa.me/${c.phone.replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}`}>WhatsApp</a>}
+              {c.email && <a className="chip" href={`mailto:${c.email}`}>✉ {c.email}</a>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {edit && (
+        <Modal title={edit.isNew ? 'Add contact' : 'Edit contact'} onClose={() => setEdit(null)}>
+          <ContactForm initial={edit.c} companies={p.companies} onCancel={() => setEdit(null)}
+            onDelete={edit.isNew ? undefined : () => {
+              if (!confirm(`Delete ${edit.c.name}?`)) return
+              p.run(async () => { await api.deleteContact(edit.c.id); setEdit(null); p.reload() })
+            }}
+            onSave={c => p.run(async () => { await api.saveContact(c, edit.isNew); setEdit(null); p.reload() })} />
+        </Modal>
+      )}
+    </section>
+  )
+}
+
+function ContactForm({ initial, companies, onSave, onCancel, onDelete }: {
+  initial: Contact; companies: Company[]; onSave: (c: Contact) => void; onCancel: () => void; onDelete?: () => void
+}) {
+  const [c, setC] = useState(initial)
+  return (
+    <>
+      <Field label="Name"><input className="input" value={c.name} onChange={e => setC({ ...c, name: e.target.value })} /></Field>
+      <Field label="Company">
+        <select className="input" value={c.companyId ?? ''} onChange={e => setC({ ...c, companyId: e.target.value || null })}>
+          <option value="">— No company —</option>
+          {[...companies].sort((a, b) => a.name.localeCompare(b.name)).map(co => <option key={co.id} value={co.id}>{co.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Designation"><input className="input" value={c.designation} onChange={e => setC({ ...c, designation: e.target.value })} /></Field>
+      <div className="grid2">
+        <Field label="Phone"><input className="input" type="tel" value={c.phone} onChange={e => setC({ ...c, phone: e.target.value })} /></Field>
+        <Field label="Email"><input className="input" type="email" value={c.email} onChange={e => setC({ ...c, email: e.target.value })} /></Field>
+      </div>
+      <div className="row gap end">
+        {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}
+        <span className="grow" />
+        <button className="btn soft" onClick={onCancel}>Cancel</button>
+        <button className="btn primary" disabled={!c.name.trim()} onClick={() => onSave(c)}>Save</button>
+      </div>
+    </>
+  )
+}
+
+// ---------------- Small pieces ----------------
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="field"><span className="label">{label}</span>{children}</label>
+}
+
+function ContactChips({ people, v, onPick }: { people: Contact[]; v: Visit; onPick: (c: Contact) => void }) {
+  if (!people.length) return null
+  return (
+    <div className="chips">
+      {people.map(c => (
+        <button key={c.id} className={'chip' + (c.name.toLowerCase() === v.contactName.toLowerCase() ? ' soft-sel' : '')} onClick={() => onPick(c)}>
+          👤 {c.designation ? `${c.name} · ${c.designation}` : c.name}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Initials({ name }: { name: string }) {
+  const letters = name.split(/[ .-]/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('')
+  return <span className="initials">{letters}</span>
+}
+
+function TypeTag({ type }: { type: string }) {
+  return <span className={'tag ' + (type === 'New' ? 'new' : 'old')}>{type}</span>
+}
+
+function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className={'modal' + (wide ? ' wide' : '')} onMouseDown={e => e.stopPropagation()}>
+        <div className="modal-head"><h2>{title}</h2><button className="icon" onClick={onClose}>✕</button></div>
+        {children}
+      </div>
+    </div>
+  )
+}
