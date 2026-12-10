@@ -139,11 +139,11 @@ export async function lastVisit(companyId: string, before: string): Promise<Visi
 }
 
 export async function allVisits(): Promise<VisitRow[]> {
-  const arr = await req('GET', '/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department&order=plan_date.asc,seq.asc')
+  const arr = await req('GET', '/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department,crm_event_id&order=plan_date.asc,seq.asc')
   return arr.map((o: any) => ({
     date: o.plan_date, companyId: o.company_id ?? null, companyName: o.company_name ?? '', stage: o.visit_stage ?? '',
     contact: o.contact_name ?? '', designation: o.designation ?? '', status: o.status ?? '', feedback: o.feedback ?? '',
-    phone: o.contact_phone ?? '', department: o.department ?? '',
+    phone: o.contact_phone ?? '', department: o.department ?? '', crmEventId: o.crm_event_id ?? '',
   }))
 }
 
@@ -163,9 +163,10 @@ export async function visitsFor(date: string): Promise<Visit[]> {
   return (await req('GET', `/rest/v1/visits?select=*&plan_date=eq.${date}&order=seq.asc`)).map(visitFromJson)
 }
 
-/** Replaces the day's plan with these visits and remembers contacts on each company (same as the phone app). */
+/** Replaces the day's plan with these visits and remembers contacts on each company (same as the phone app).
+ *  Each visit keeps its CRM event id, so a re-saved day doesn't lose its events or duplicate them. */
 export async function savePlan(date: string, visits: Visit[]) {
-  await req('DELETE', `/rest/v1/visits?plan_date=eq.${date}&crm_event_id=is.null`)
+  await req('DELETE', `/rest/v1/visits?plan_date=eq.${date}`)
   if (visits.length) await req('POST', '/rest/v1/visits', visits.map((v, i) => visitToJson(v, date, i + 1)))
   for (const v of visits) {
     if (!v.companyId) continue

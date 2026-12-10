@@ -1,0 +1,171 @@
+package com.raj.mycrm
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
+
+/** One thing the CRM assistant (Claude) or Raj still has to do. Same logic as web/src/assistant.ts. */
+data class Todo(val key: String, val kind: TodoKind, val company: String, val companyId: String?, val detail: String)
+
+enum class TodoKind(val title: String) {
+    Event("Create CRM event"),
+    RawData("File Raw Data"),
+    Missing("Raw Data needs info"),
+    Approval("Waiting for approval"),
+    Hold("Event waits for A/C ID"),
+}
+
+/** What the last check remembered: enough to tell what is new and what got done. */
+data class TodoSeen(val key: String, val kind: TodoKind, val company: String)
+
+object Assistant {
+    private val dmyShort = DateTimeFormatter.ofPattern("dd-MM-yy")
+
+    /**
+     * What still needs doing in the CRM:
+     * - held visits (reported, or from an earlier day) with no CRM event yet: Event when the company has an A/C ID, else Hold;
+     * - companies with a contact but no A/C ID: RawData when every Raw Data field is there, else Missing;
+     * - Raw Data sent and not yet approved: Approval.
+     */
+    fun todos(companies: List<Company>, contacts: List<Contact>, visits: List<VisitRow>, today: LocalDate): List<Todo> {
+        val out = mutableListOf<Todo>()
+        val byId = companies.associateBy { it.id }
+        val seen = mutableSetOf<String>()
+        for (v in visits) {
+            if (v.status in NOT_HELD || v.crmEventId.isNotBlank()) continue
+            if (v.date.isAfter(today) || (v.date == today && v.status.isBlank())) continue
+            val c = v.companyId?.let { byId[it] }
+            val kind = if (c != null && c.crmAccountNo.isNotBlank()) TodoKind.Event else TodoKind.Hold
+            val key = "${if (kind == TodoKind.Event) "event" else "hold"}|${v.companyId ?: v.companyName.lowercase()}|${v.date}"
+            if (!seen.add(key)) continue
+            val why = when {
+                kind == TodoKind.Event -> v.stage.ifBlank { "stage not set" }
+                c == null -> "Company not in the app"
+                else -> rawDataState(c, contacts.filter { it.companyId == c.id }).ifBlank { "No A/C ID" }
+            }
+            out += Todo(key, kind, c?.name ?: v.companyName, v.companyId, "${v.date.format(dmyShort)} · $why")
+        }
+        for (c in companies) {
+            if (c.crmAccountNo.isNotBlank()) continue
+            val people = contacts.filter { it.companyId == c.id }
+            when (rawDataState(c, people)) {
+                "Awaiting approval" -> out += Todo("approval|${c.id}", TodoKind.Approval, c.name, c.id,
+                    if (c.rawDataNo.isNotBlank()) "Raw Data ${c.rawDataNo}" else "Raw Data sent")
+                "Raw Data pending" -> {
+                    val missing = rawDataMissing(c, people)
+                    out += if (missing.isEmpty()) Todo("raw|${c.id}", TodoKind.RawData, c.name, c.id, "Ready to file")
+                    else Todo("raw|${c.id}", TodoKind.Missing, c.name, c.id, "Needs " + missing.joinToString(", "))
+                }
+            }
+        }
+        return out
+    }
+
+    /** Lines for a notification: events created, Raw Data approved and new to-dos since the last check. */
+    fun changes(prev: List<TodoSeen>, now: List<Todo>): List<String> {
+        val before = prev.map { it.key }.toSet()
+        val after = now.map { it.key }.toSet()
+        val out = mutableListOf<String>()
+        for (p in prev) {
+            if (p.key in after) continue
+            if (p.kind == TodoKind.Event) out += "Event created: ${p.company}"
+            if (p.kind == TodoKind.Approval) out += "Raw Data approved: ${p.company}"
+        }
+        for (t in now) if (t.key !in before && t.kind != TodoKind.Hold) out += "${t.kind.title}: ${t.company}"
+        return out
+    }
+
+    fun seenToJson(todos: List<Todo>): String = JSONArray().apply {
+        todos.forEach { put(JSONObject().put("key", it.key).put("kind", it.kind.name).put("company", it.company)) }
+    }.toString()
+
+    fun seenFromJson(s: String): List<TodoSeen> {
+        val arr = JSONArray(s)
+        return (0 until arr.length()).mapNotNull {
+            val o = arr.getJSONObject(it)
+            val kind = TodoKind.entries.firstOrNull { k -> k.name == o.optString("kind") } ?: return@mapNotNull null
+            TodoSeen(o.optString("key"), kind, o.optString("company"))
+        }
+    }
+
+    // ---------- Background check and phone notifications ----------
+
+    private const val CHANNEL = "assistant"
+
+    /** Checks every 2 hours (when online) for new CRM to-dos, created events and approvals. */
+    fun schedule(context: Context) {
+        val req = PeriodicWorkRequestBuilder<AssistantWorker>(2, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("assistant", ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    /** Compares with the last check and shows a notification for what changed. The first check only remembers. */
+    suspend fun check(context: Context, api: SupabaseApi) {
+        if (!api.isSignedIn) return
+        val now = todos(api.companies(), api.contacts(), api.allVisits(), LocalDate.now())
+        val prefs = context.getSharedPreferences("assistant", Context.MODE_PRIVATE)
+        val prev = prefs.getString("seen", null)
+        prefs.edit().putString("seen", seenToJson(now)).apply()
+        if (prev == null) return
+        val lines = changes(seenFromJson(prev), now)
+        if (lines.isNotEmpty()) notify(context, lines)
+    }
+
+    private fun notify(context: Context, lines: List<String>) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "CRM assistant", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).putExtra("open", "assistant").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val style = NotificationCompat.InboxStyle()
+        lines.take(6).forEach { style.addLine(it) }
+        if (lines.size > 6) style.setSummaryText("+${lines.size - 6} more")
+        val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("CRM assistant")
+            .setContentText(lines.first() + if (lines.size > 1) " (+${lines.size - 1})" else "")
+            .setStyle(style)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(1, n)
+        } catch (_: SecurityException) {
+        }
+    }
+}
+
+class AssistantWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = try {
+        Assistant.check(applicationContext, SupabaseApi(applicationContext))
+        Result.success()
+    } catch (e: Exception) {
+        Result.retry()
+    }
+}

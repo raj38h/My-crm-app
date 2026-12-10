@@ -48,6 +48,8 @@ export interface Visit {
   contactPhone: string
   contactEmail: string
   department: string
+  /** Set when the visit is in the CRM as an Event. */
+  crmEventId: string
 }
 
 export interface Profile { empId: string; ownerName: string; quarter: string }
@@ -63,6 +65,7 @@ export interface VisitRow {
   feedback: string
   phone: string
   department: string
+  crmEventId?: string
 }
 
 /** Same options, same order, as "Activity Types" on CRM Events, so each visit maps 1:1. */
@@ -95,7 +98,7 @@ export function visitFromCompany(c: Company): Visit {
   return {
     companyId: c.id, companyName: c.name, customerType: c.customerType || 'Existing', visitStage: '', meetingTime: '',
     contactName: c.contactName, designation: c.designation, consultant: c.consultant,
-    status: '', feedback: '', nextAction: '', nextDate: '', contactPhone: '', contactEmail: '', department: '',
+    status: '', feedback: '', nextAction: '', nextDate: '', contactPhone: '', contactEmail: '', department: '', crmEventId: '',
   }
 }
 
@@ -122,7 +125,7 @@ export function visitFromJson(o: any): Visit {
     visitStage: s(o.visit_stage), meetingTime: s(o.meeting_time), contactName: s(o.contact_name), designation: s(o.designation),
     consultant: s(o.consultant), status: s(o.status), feedback: s(o.feedback), nextAction: s(o.next_action),
     nextDate: s(o.next_date), contactPhone: s(o.contact_phone), contactEmail: s(o.contact_email),
-    department: s(o.department),
+    department: s(o.department), crmEventId: s(o.crm_event_id),
   }
 }
 
@@ -132,6 +135,7 @@ export function visitToJson(v: Visit, planDate: string, seq: number) {
     visit_stage: v.visitStage, meeting_time: v.meetingTime, contact_name: v.contactName, designation: v.designation,
     consultant: v.consultant, status: v.status, feedback: v.feedback, next_action: v.nextAction, next_date: v.nextDate,
     contact_phone: v.contactPhone, contact_email: v.contactEmail, department: v.department,
+    crm_event_id: v.crmEventId || null,
   }
 }
 

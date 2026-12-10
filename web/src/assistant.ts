@@ -1,0 +1,77 @@
+import { NOT_HELD, dmyShort, rawDataMissing, rawDataState, type Company, type Contact, type VisitRow } from './model.ts'
+
+/** One thing the CRM assistant (Claude) or Raj still has to do. Same logic as Assistant.kt in the phone app. */
+export interface Todo {
+  key: string
+  kind: TodoKind
+  company: string
+  companyId: string | null
+  detail: string
+}
+
+export type TodoKind = 'event' | 'hold' | 'rawdata' | 'missing' | 'approval'
+
+export const TODO_TITLES: Record<TodoKind, string> = {
+  event: 'Create CRM event',
+  hold: 'Event waits for A/C ID',
+  rawdata: 'File Raw Data',
+  missing: 'Raw Data needs info',
+  approval: 'Waiting for approval',
+}
+
+/** Order the groups are shown in. */
+export const TODO_KINDS: TodoKind[] = ['event', 'rawdata', 'missing', 'approval', 'hold']
+
+/**
+ * What still needs doing in the CRM:
+ * - held visits (reported, or from an earlier day) with no CRM event yet: "event" when the company has an A/C ID, else "hold";
+ * - companies with a contact but no A/C ID: "rawdata" when every Raw Data field is there, else "missing";
+ * - Raw Data sent and not yet approved: "approval".
+ */
+export function assistantTodos(companies: Company[], contacts: Contact[], visits: VisitRow[], today: string): Todo[] {
+  const out: Todo[] = []
+  const byId = new Map(companies.map(c => [c.id, c]))
+  const seen = new Set<string>()
+  for (const v of visits) {
+    if (NOT_HELD.has(v.status) || v.crmEventId) continue
+    if (v.date > today || (v.date === today && !v.status)) continue
+    const c = v.companyId ? byId.get(v.companyId) : undefined
+    const kind: TodoKind = c?.crmAccountNo ? 'event' : 'hold'
+    const key = `${kind}|${v.companyId ?? v.companyName.toLowerCase()}|${v.date}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const why = kind === 'event' ? (v.stage || 'stage not set') : (c ? rawDataState(c, contacts.filter(p => p.companyId === c.id)) || 'No A/C ID' : 'Company not in the app')
+    out.push({ key, kind, company: c?.name ?? v.companyName, companyId: v.companyId, detail: `${dmyShort(v.date)} · ${why}` })
+  }
+  for (const c of companies) {
+    if (c.crmAccountNo) continue
+    const people = contacts.filter(p => p.companyId === c.id)
+    const state = rawDataState(c, people)
+    if (state === 'Awaiting approval') {
+      out.push({ key: `approval|${c.id}`, kind: 'approval', company: c.name, companyId: c.id, detail: c.rawDataNo ? `Raw Data ${c.rawDataNo}` : 'Raw Data sent' })
+    } else if (state === 'Raw Data pending') {
+      const missing = rawDataMissing(c, people)
+      out.push(missing.length
+        ? { key: `raw|${c.id}`, kind: 'missing', company: c.name, companyId: c.id, detail: 'Needs ' + missing.join(', ') }
+        : { key: `raw|${c.id}`, kind: 'rawdata', company: c.name, companyId: c.id, detail: 'Ready to file' })
+    }
+  }
+  return out
+}
+
+/** What the last check remembered: enough to tell what is new and what got done. */
+export interface TodoSeen { key: string; kind: TodoKind; company: string }
+
+/** Lines for a notification: new to-dos, events created and Raw Data approved since the last check. */
+export function todoChanges(prev: TodoSeen[], now: Todo[]): string[] {
+  const before = new Set(prev.map(t => t.key))
+  const after = new Set(now.map(t => t.key))
+  const out: string[] = []
+  for (const p of prev) {
+    if (after.has(p.key)) continue
+    if (p.kind === 'event') out.push(`Event created: ${p.company}`)
+    if (p.kind === 'approval') out.push(`Raw Data approved: ${p.company}`)
+  }
+  for (const t of now) if (!before.has(t.key) && t.kind !== 'hold') out.push(`${TODO_TITLES[t.kind]}: ${t.company}`)
+  return out
+}

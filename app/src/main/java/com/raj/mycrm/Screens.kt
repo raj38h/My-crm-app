@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Email
@@ -68,6 +69,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1261,11 +1264,16 @@ fun TabsShell(state: AppState) {
                     Triple(Screen.Plan, "Plan", Icons.Filled.EventNote),
                     Triple(Screen.Companies, "Companies", Icons.Filled.Business),
                     Triple(Screen.Contacts, "Contacts", Icons.Filled.Contacts),
+                    Triple(Screen.Assistant, "Assistant", Icons.Filled.AutoAwesome),
                 ).forEach { (screen, label, icon) ->
+                    val count = if (screen == Screen.Assistant) state.todos().size else 0
                     NavigationBarItem(
                         selected = state.screen == screen,
                         onClick = { state.screen = screen },
-                        icon = { Icon(icon, null) },
+                        icon = {
+                            if (count > 0) BadgedBox(badge = { Badge { Text("$count") } }) { Icon(icon, null) }
+                            else Icon(icon, null)
+                        },
                         label = { Text(label) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -1281,7 +1289,59 @@ fun TabsShell(state: AppState) {
             when (state.screen) {
                 Screen.Companies -> CompaniesScreen(state)
                 Screen.Contacts -> ContactsScreen(state)
+                Screen.Assistant -> AssistantScreen(state)
                 else -> PlanScreen(state)
+            }
+        }
+    }
+}
+
+// ---------------- Assistant ----------------
+
+@Composable
+fun AssistantScreen(state: AppState) {
+    val x = LocalExtra.current
+    val todos = state.todos()
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            InnerBar("CRM assistant", "${todos.size} to-do${if (todos.size == 1) "" else "s"}", onBack = null) {
+                IconButton(onClick = { state.reloadAssistant() }) { Icon(Icons.Filled.Refresh, "Refresh") }
+            }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Busy(state)
+            Text(
+                "Claude works through this list in your Chrome every evening while your PC is on.",
+                style = MaterialTheme.typography.bodySmall, color = x.muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            if (todos.isEmpty() && state.rowsLoaded && !state.busy) EmptyState("All done", "Nothing waiting in the CRM.")
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TodoKind.entries.forEach { kind ->
+                    val list = todos.filter { it.kind == kind }
+                    if (list.isEmpty()) return@forEach
+                    item(key = "h-$kind") { SectionLabel("${kind.title} (${list.size})") }
+                    items(list, key = { it.key }) { t ->
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, x.border),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text(t.company, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(t.detail, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

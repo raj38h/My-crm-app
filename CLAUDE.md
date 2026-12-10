@@ -37,8 +37,9 @@ app/src/main/java/com/raj/mycrm/
   ReportFormatter.kt plan and day-report WhatsApp text
   Sheets.kt, Xlsx.kt Excel export (vertical sheet + visit tracker)
   Updater.kt         self-update from the latest GitHub release
+  Assistant.kt       CRM to-do list (events, Raw Data, approvals) + 2-hourly background check and notifications
 app/src/test/        unit tests (ReportFormatterTest etc.)
-web/src/             model.ts, api.ts, report.ts, sheets.ts, xlsx.ts, App.tsx, styles.css, report.test.ts
+web/src/             model.ts, api.ts, assistant.ts, report.ts, sheets.ts, xlsx.ts, App.tsx, styles.css, report.test.ts
 supabase/migrations/ schema, in order
 ```
 

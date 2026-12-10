@@ -1,15 +1,19 @@
 package com.raj.mycrm
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -22,11 +26,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Report, History }
+enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Report, History, Assistant }
 
 /** All app state in one place, so the screens stay simple. */
 class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private val context: Context) {
@@ -36,6 +41,27 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
     val companies = mutableStateListOf<Company>()
     val visits = mutableStateListOf<Visit>() // selected visits, in report order
     val contacts = mutableStateListOf<Contact>()
+
+    /** Every saved visit, for the Assistant's to-do list. */
+    val allRows = mutableStateListOf<VisitRow>()
+    var rowsLoaded by mutableStateOf(false)
+
+    fun todos(): List<Todo> = if (!rowsLoaded) emptyList() else Assistant.todos(companies, contacts, allRows, LocalDate.now())
+
+    fun reloadAssistant() = task {
+        val list = api.companies()
+        companies.clear(); companies.addAll(list)
+        contacts.clear(); contacts.addAll(api.contacts())
+        val rows = api.allVisits()
+        allRows.clear(); allRows.addAll(rows)
+        rowsLoaded = true
+    }
+
+    private suspend fun refreshRows() {
+        val rows = api.allVisits()
+        allRows.clear(); allRows.addAll(rows)
+        rowsLoaded = true
+    }
 
     fun contactsFor(companyId: String?) = contacts.filter { it.companyId != null && it.companyId == companyId }
 
@@ -137,6 +163,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         savedCount = saved.size
         val people = try { api.contacts() } catch (e: ApiException) { emptyList() }
         contacts.clear(); contacts.addAll(people)
+        refreshRows()
     }
 
     fun reloadContacts() = task {
@@ -253,6 +280,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         val list = api.companies()
         companies.clear(); companies.addAll(list)
         savedCount = visits.size
+        refreshRows()
         screen = Screen.Plan
         shareToWhatsApp(text)
     }
@@ -263,6 +291,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         val list = api.companies()
         companies.clear(); companies.addAll(list)
         savedCount = visits.size
+        refreshRows()
         screen = Screen.Plan
         toast(if (reviewingReport) "Report saved" else "Plan saved for ${date.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy"))}")
     }
@@ -326,20 +355,30 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val api = SupabaseApi(applicationContext)
+        Assistant.schedule(applicationContext)
+        val openAssistant = intent?.getStringExtra("open") == "assistant"
         setContent {
             VisitPlanTheme {
-                Surface(color = MaterialTheme.colorScheme.background) { App(api) }
+                Surface(color = MaterialTheme.colorScheme.background) { App(api, openAssistant) }
             }
         }
     }
 }
 
 @Composable
-fun App(api: SupabaseApi) {
+fun App(api: SupabaseApi, openAssistant: Boolean = false) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val state = remember { AppState(api, scope, context.applicationContext) }
-    LaunchedEffect(Unit) { state.checkUpdate() }
+    val state = remember {
+        AppState(api, scope, context.applicationContext).also { if (openAssistant && api.isSignedIn) it.screen = Screen.Assistant }
+    }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        state.checkUpdate()
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
     val signedIn = state.screen != Screen.Login
     LaunchedEffect(signedIn) {
         if (signedIn) state.loadAll()
@@ -359,6 +398,6 @@ fun App(api: SupabaseApi) {
         Screen.Review -> ReviewScreen(state)
         Screen.Report -> ReportScreen(state)
         Screen.History -> HistoryScreen(state)
-        Screen.Plan, Screen.Companies, Screen.Contacts -> TabsShell(state)
+        Screen.Plan, Screen.Companies, Screen.Contacts, Screen.Assistant -> TabsShell(state)
     }
 }

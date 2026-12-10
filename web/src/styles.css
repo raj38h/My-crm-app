@@ -140,3 +140,7 @@ h2 { font-size: 1.1rem; font-weight: 700; }
 .final.ro { white-space: pre-wrap; font-family: inherit; min-height: 0; max-height: 60vh; overflow: auto; margin: 0; }
 a.btn { text-decoration: none; display: inline-block; }
 .error-text { color: #b42318; font-size: 13px; margin: -4px 0 8px; }
+
+/* Assistant */
+.tabs .count { margin-left: 6px; background: #f2b84b; color: #1d2b3a; border-radius: 999px; padding: 1px 7px; font-size: .75rem; }
+.todo-head { display: flex; align-items: center; gap: 8px; margin: 20px 0 10px; font-size: 1rem; }

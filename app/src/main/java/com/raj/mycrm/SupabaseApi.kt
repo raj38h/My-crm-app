@@ -153,7 +153,7 @@ class SupabaseApi(context: Context) {
     }
 
     suspend fun allVisits(): List<VisitRow> {
-        val res = request("GET", "/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department&order=plan_date.asc,seq.asc")
+        val res = request("GET", "/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department,crm_event_id&order=plan_date.asc,seq.asc")
         val arr = JSONArray(res)
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
@@ -161,7 +161,7 @@ class SupabaseApi(context: Context) {
                 java.time.LocalDate.parse(o.getString("plan_date")),
                 if (o.isNull("company_id")) null else o.getString("company_id"),
                 o.optString("company_name"), o.optString("visit_stage"), o.optString("contact_name"), o.optString("designation"),
-                o.str("status"), o.str("feedback"), o.str("contact_phone"), o.str("department"),
+                o.str("status"), o.str("feedback"), o.str("contact_phone"), o.str("department"), o.str("crm_event_id"),
             )
         }
     }
@@ -185,9 +185,10 @@ class SupabaseApi(context: Context) {
         return (0 until arr.length()).map { Visit.fromJson(arr.getJSONObject(it)) }
     }
 
-    /** Replaces the day's plan with these visits and remembers contacts on each company. */
+    /** Replaces the day's plan with these visits and remembers contacts on each company.
+     *  Each visit keeps its CRM event id, so a re-saved day doesn't lose its events or duplicate them. */
     suspend fun savePlan(date: String, visits: List<Visit>) {
-        request("DELETE", "/rest/v1/visits?plan_date=eq.$date&crm_event_id=is.null")
+        request("DELETE", "/rest/v1/visits?plan_date=eq.$date")
         if (visits.isNotEmpty()) {
             val arr = JSONArray()
             visits.forEachIndexed { i, v -> arr.put(v.toJson(date, i + 1)) }

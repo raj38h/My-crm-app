@@ -5,10 +5,11 @@ import {
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
+import { TODO_KINDS, TODO_TITLES, assistantTodos, todoChanges, type Todo, type TodoSeen } from './assistant.ts'
 import { trackerSheet, verticalSheet } from './sheets.ts'
 import { buildXlsx } from './xlsx.ts'
 
-type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts'
+type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts' | 'assistant'
 
 const APK_URL = 'https://github.com/raj38h/My-crm-app/releases/latest'
 
@@ -52,6 +53,7 @@ export default function App() {
   const [busy, setBusy] = useState(0)
   const [toast, setToast] = useState('')
   const [review, setReview] = useState<null | { kind: 'plan' | 'report'; text: string }>(null)
+  const [allRows, setAllRows] = useState<VisitRow[] | null>(null)
 
   const say = useCallback((msg: string) => {
     setToast(msg)
@@ -69,11 +71,28 @@ export default function App() {
   const reloadCompanies = useCallback(() => run(async () => setCompanies(await api.companies())), [run])
   const reloadContacts = useCallback(() => run(async () => setContacts(await api.contacts())), [run])
 
+  const reloadVisits = useCallback(() => run(async () => setAllRows(await api.allVisits())), [run])
+
   useEffect(() => {
     if (!signedIn) return
     reloadCompanies()
     reloadContacts()
-  }, [signedIn, reloadCompanies, reloadContacts])
+    reloadVisits()
+  }, [signedIn, reloadCompanies, reloadContacts, reloadVisits])
+
+  const todos = useMemo(() => allRows ? assistantTodos(companies, contacts, allRows, todayIso()) : [], [companies, contacts, allRows])
+
+  // Browser alert for what changed since the last visit (new to-dos, events created, approvals).
+  useEffect(() => {
+    if (!allRows || !companies.length) return
+    const KEY = 'assistant_seen'
+    const raw = localStorage.getItem(KEY)
+    const lines = raw ? todoChanges(JSON.parse(raw) as TodoSeen[], todos) : []
+    localStorage.setItem(KEY, JSON.stringify(todos.map(t => ({ key: t.key, kind: t.kind, company: t.company }))))
+    if (lines.length && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification('CRM assistant', { body: lines.slice(0, 5).join('\n') + (lines.length > 5 ? `\n+${lines.length - 5} more` : ''), icon: '/icon.svg' })
+    }
+  }, [todos]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load the saved plan (and the report, which starts from it) whenever the date changes.
   useEffect(() => {
@@ -122,6 +141,7 @@ export default function App() {
       const saved = await api.visitsFor(date)
       setPlan(saved); setReport(saved); setSavedCount(saved.length)
       setCompanies(await api.companies())
+      setAllRows(await api.allVisits())
       if (send) {
         const url = 'https://wa.me/?text=' + encodeURIComponent(text)
         if (tab) tab.location.href = url
@@ -141,8 +161,12 @@ export default function App() {
           <div className="hero-top">
             <div className="brand"><img src="/icon.svg" alt="" /> Visit Plan</div>
             <nav className="tabs">
-              {([['plan', "Today's Plan"], ['report', 'Day report'], ['history', 'History'], ['companies', 'Companies'], ['contacts', 'Contacts']] as [Tab, string][])
-                .map(([t, label]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label}</button>)}
+              {([['plan', "Today's Plan"], ['report', 'Day report'], ['history', 'History'], ['companies', 'Companies'], ['contacts', 'Contacts'], ['assistant', 'Assistant']] as [Tab, string][])
+                .map(([t, label]) => (
+                  <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+                    {label}{t === 'assistant' && todos.length > 0 && <span className="count">{todos.length}</span>}
+                  </button>
+                ))}
             </nav>
             <div className="hero-right">
               <a className="ghost" href={APK_URL} target="_blank" rel="noopener">Android app</a>
@@ -195,6 +219,9 @@ export default function App() {
         )}
         {tab === 'companies' && <CompaniesView companies={companies} contacts={contacts} reload={reloadCompanies} run={run} say={say} />}
         {tab === 'contacts' && <ContactsView contacts={contacts} companies={companies} reload={reloadContacts} run={run} />}
+        {tab === 'assistant' && (
+          <AssistantView todos={todos} loaded={allRows !== null} onRefresh={() => { reloadCompanies(); reloadContacts(); reloadVisits() }} />
+        )}
       </main>
 
       {review && (
@@ -450,6 +477,44 @@ function HistoryView(p: {
           </div>
         </Modal>
       )}
+    </section>
+  )
+}
+
+// ---------------- Assistant ----------------
+
+function AssistantView({ todos, loaded, onRefresh }: { todos: Todo[]; loaded: boolean; onRefresh: () => void }) {
+  const [perm, setPerm] = useState('Notification' in window ? Notification.permission : 'denied')
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>CRM assistant</h2>
+        <span className="muted">Claude works through this list in your Chrome every evening while your PC is on.</span>
+      </div>
+      <div className="row gap">
+        <button className="btn soft" onClick={onRefresh}>Refresh</button>
+        {perm === 'default' && (
+          <button className="btn soft" onClick={() => Notification.requestPermission().then(setPerm)}>Turn on alerts</button>
+        )}
+      </div>
+      {loaded && !todos.length && <div className="empty big">All done. Nothing waiting in the CRM.</div>}
+      {TODO_KINDS.map(kind => {
+        const list = todos.filter(t => t.kind === kind)
+        if (!list.length) return null
+        return (
+          <div key={kind}>
+            <h3 className="todo-head">{TODO_TITLES[kind]} <span className="chip">{list.length}</span></h3>
+            <div className="cards two">
+              {list.map(t => (
+                <div className="card" key={t.key}>
+                  <div className="name">{t.company}</div>
+                  <div className="muted">{t.detail}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })}
     </section>
   )
 }

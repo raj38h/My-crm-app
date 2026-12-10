@@ -5,7 +5,7 @@ import java.time.format.DateTimeFormatter
 
 data class Profile(val empId: String = "", val ownerName: String = "", val quarter: String = "")
 
-data class VisitRow(val date: LocalDate, val companyId: String?, val companyName: String, val stage: String, val contact: String, val designation: String, val status: String = "", val feedback: String = "", val phone: String = "", val department: String = "")
+data class VisitRow(val date: LocalDate, val companyId: String?, val companyName: String, val stage: String, val contact: String, val designation: String, val status: String = "", val feedback: String = "", val phone: String = "", val department: String = "", val crmEventId: String = "")
 
 /** Builds Raj's two report sheets from the app's data. */
 object Sheets {

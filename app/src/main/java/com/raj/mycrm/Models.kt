@@ -69,6 +69,8 @@ data class Visit(
     val contactPhone: String = "",
     val contactEmail: String = "",
     val department: String = "",
+    /** Set when the visit is in the CRM as an Event. */
+    val crmEventId: String = "",
 ) {
     fun toJson(planDate: String, seq: Int): JSONObject = JSONObject().apply {
         put("plan_date", planDate)
@@ -88,6 +90,7 @@ data class Visit(
         put("contact_phone", contactPhone)
         put("contact_email", contactEmail)
         put("department", department)
+        put("crm_event_id", crmEventId.ifBlank { null } ?: JSONObject.NULL)
     }
 
     companion object {
@@ -116,6 +119,7 @@ data class Visit(
             contactPhone = o.str("contact_phone"),
             contactEmail = o.str("contact_email"),
             department = o.str("department"),
+            crmEventId = o.str("crm_event_id"),
         )
     }
 }
