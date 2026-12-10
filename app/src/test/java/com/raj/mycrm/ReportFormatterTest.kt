@@ -55,7 +55,7 @@ class ReportFormatterTest {
             *01.Customer Name :*Acme Ltd
             Type of Customer : New
             Type of Visit/Stage : Demo
-            Visit Status : Visited
+            Visit Status : Held
             Contact Person Name : A Person
             Department : 
             Designation : Manager

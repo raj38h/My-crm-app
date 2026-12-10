@@ -657,17 +657,7 @@ private fun VisitCard(
                 }
             }
             SectionLabel("Type of visit / stage")
-            AppField(visit.visitStage, { onChange(visit.copy(visitStage = it)) }, "Visit / stage")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VISIT_STAGES.forEach { s ->
-                    SuggestionChip(
-                        onClick = { onChange(visit.copy(visitStage = s)) },
-                        label = { Text(s, style = MaterialTheme.typography.labelMedium) },
-                        shape = pill,
-                        border = BorderStroke(1.dp, if (visit.visitStage == s) MaterialTheme.colorScheme.primary else x.border),
-                    )
-                }
-            }
+            StageChips(visit.visitStage) { onChange(visit.copy(visitStage = it)) }
             OutlinedButton(
                 onClick = onPickTime,
                 shape = MaterialTheme.shapes.small,
@@ -697,6 +687,25 @@ private fun VisitCard(
             AppField(visit.contactName, { onChange(visit.copy(contactName = it)) }, "Contact person name", leading = Icons.Filled.Person)
             AppField(visit.designation, { onChange(visit.copy(designation = it)) }, "Designation")
             AppField(visit.consultant, { onChange(visit.copy(consultant = it)) }, "Consultant / project name")
+        }
+    }
+}
+
+/** The CRM "Activity Types" options as chips; only these values are allowed. */
+@Composable
+private fun StageChips(selected: String, onPick: (String) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        VISIT_STAGES.forEach { s ->
+            FilterChip(
+                selected = selected.equals(s, ignoreCase = true),
+                onClick = { onPick(s) },
+                label = { Text(s, style = MaterialTheme.typography.labelMedium) },
+                shape = pill,
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = Color.White,
+                ),
+            )
         }
     }
 }
@@ -1002,12 +1011,14 @@ private fun ReportCard(
                         label = { Text(st) },
                         shape = pill,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = if (st == "Visited") MaterialTheme.colorScheme.primary else x.sunset,
+                            selectedContainerColor = if (st == "Held") MaterialTheme.colorScheme.primary else x.sunset,
                             selectedLabelColor = Color.White,
                         ),
                     )
                 }
             }
+            SectionLabel("Type of visit / stage")
+            StageChips(visit.visitStage) { onChange(visit.copy(visitStage = it)) }
             SectionLabel("Contact details")
             if (people.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 people.forEach { p ->

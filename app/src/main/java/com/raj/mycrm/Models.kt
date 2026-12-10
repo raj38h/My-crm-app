@@ -111,10 +111,14 @@ data class Visit(
 /** Shown on chips: "Department · Name · Designation". */
 fun Contact.label(): String = listOf(department, name, designation).filter { it.isNotBlank() }.joinToString(" · ")
 
-val VISIT_STATUSES = listOf("Visited", "Not Visited", "Rescheduled", "Cancelled")
+/** Same as the CRM Event "Status" options Raj uses for visits. */
+val VISIT_STATUSES = listOf("Held", "Not Held", "Rescheduled", "Cancelled")
+
+/** Older reports said "Visited" / "Not Visited". */
+fun crmStatus(s: String) = when (s) { "", "Visited" -> "Held"; "Not Visited" -> "Not Held"; else -> s }
 
 /** Visits with these statuses did not happen, so they stay out of the sheets. */
-val NOT_HELD = setOf("Not Visited", "Rescheduled", "Cancelled")
+val NOT_HELD = setOf("Not Held", "Not Visited", "Rescheduled", "Cancelled")
 
 data class Contact(
     val id: String,
@@ -138,17 +142,16 @@ data class Contact(
     }
 }
 
+/** Same options, same order, as "Activity Types" on CRM Events, so each visit maps 1:1. */
 val VISIT_STAGES = listOf(
-    "Introduction",
-    "Requirement Discussion",
-    "Demo",
-    "Proposal / Quotation",
-    "Follow-up",
-    "Negotiation",
-    "Order Closing",
-    "Payment Follow-up",
-    "Installation / Service",
-    "Relationship Visit",
+    "SEGMENT PRESENTATION/CUST. REQ.",
+    "MATRIX ADVANTAGE PRESENTATION",
+    "FOLLOWUP",
+    "SALES PRESENTATION",
+    "POC WITH END CUSTOMER",
+    "SOLUTION PRESENTATION",
+    "PRODUCT DEMONSTRATION",
+    "TECHNICAL PRESENTATION",
 )
 
 /** Like optString, but a SQL null becomes "" instead of the text "null". */

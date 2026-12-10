@@ -21,7 +21,7 @@ test('report text has status, contact details and feedback', () => {
   const t = reportText('2026-12-10', [v], id => (id === 'c1' ? 'ACC1' : ''))
   assert.match(t, /^Today's Report\nDate: 10-12-26/)
   assert.doesNotMatch(t, /A\/C ID|Meeting time|Next Action|Follow-up/)
-  assert.match(t, /Visit Status : Visited\n/)
+  assert.match(t, /Visit Status : Held\n/)
   assert.match(t, /Contact No : 999\n/)
   assert.match(t, /Feedback : Liked it$/)
 })

@@ -1,4 +1,4 @@
-import { dmyShort, type Visit } from './model.ts'
+import { crmStatus, dmyShort, type Visit } from './model.ts'
 
 /** The morning WhatsApp "Today's Plan" message, same as the Android app. */
 export function planText(date: string, visits: Visit[]): string {
@@ -26,7 +26,7 @@ export function reportText(date: string, visits: Visit[], _accountNo?: (id: stri
     out += `*${no}.Customer Name :*${v.companyName.trim()}\n`
     out += `Type of Customer : ${v.customerType}\n`
     out += `Type of Visit/Stage : ${v.visitStage.trim()}\n`
-    out += `Visit Status : ${v.status || 'Visited'}\n`
+    out += `Visit Status : ${crmStatus(v.status)}\n`
     out += `Contact Person Name : ${v.contactName.trim()}\n`
     out += `Department : ${v.department.trim()}\n`
     out += `Designation : ${v.designation.trim()}\n`

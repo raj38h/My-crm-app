@@ -36,7 +36,7 @@ object ReportFormatter {
             sb.append("*").append(n).append(".Customer Name :*").append(v.companyName.trim()).append('\n')
             sb.append("Type of Customer : ").append(v.customerType).append('\n')
             sb.append("Type of Visit/Stage : ").append(v.visitStage.trim()).append('\n')
-            sb.append("Visit Status : ").append(v.status.ifBlank { "Visited" }).append('\n')
+            sb.append("Visit Status : ").append(crmStatus(v.status)).append('\n')
             sb.append("Contact Person Name : ").append(v.contactName.trim()).append('\n')
             sb.append("Department : ").append(v.department.trim()).append('\n')
             sb.append("Designation : ").append(v.designation.trim()).append('\n')

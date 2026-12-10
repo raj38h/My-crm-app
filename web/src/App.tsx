@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from './api.ts'
 import {
-  NOT_HELD, VISIT_STAGES, VISIT_STATUSES, contactLabel, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  NOT_HELD, VISIT_STAGES, VISIT_STATUSES, contactLabel, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
@@ -89,10 +89,10 @@ export default function App() {
   const accountNo = useCallback((id: string | null) => companies.find(c => c.id === id)?.crmAccountNo ?? '', [companies])
   const contactsFor = useCallback((id: string | null) => contacts.filter(c => c.companyId && c.companyId === id), [contacts])
 
-  // Report rows: default status Visited, phone/email from saved contacts.
+  // Report rows: default status Held, phone/email from saved contacts.
   const reportRows = useMemo(() => report.map(v => {
     const c = contactsFor(v.companyId).find(p => p.name.toLowerCase() === v.contactName.toLowerCase())
-    return { ...v, status: v.status || 'Visited', contactPhone: v.contactPhone || c?.phone || '', contactEmail: v.contactEmail || c?.email || '', department: v.department || c?.department || '' }
+    return { ...v, status: crmStatus(v.status), contactPhone: v.contactPhone || c?.phone || '', contactEmail: v.contactEmail || c?.email || '', department: v.department || c?.department || '' }
   }), [report, contactsFor])
 
   function toggle(c: Company) {
@@ -324,7 +324,7 @@ function PlanView(p: {
                 </Field>
               </div>
               <Field label="Type of visit / stage">
-                <input className="input" list="stages" value={v.visitStage} onChange={e => update(i, { ...v, visitStage: e.target.value })} />
+                <StageSelect value={v.visitStage} onChange={s => update(i, { ...v, visitStage: s })} />
               </Field>
               <ContactChips people={p.contactsFor(v.companyId)} v={v} onPick={c => update(i, { ...v, contactName: c.name, designation: c.designation || v.designation, department: c.department })} />
               <div className="grid2">
@@ -335,7 +335,6 @@ function PlanView(p: {
             </div>
           ))}
         </div>
-        <datalist id="stages">{VISIT_STAGES.map(s => <option key={s} value={s} />)}</datalist>
       </section>
     </div>
   )
@@ -371,9 +370,10 @@ function ReportView(p: {
             </div>
             <Field label="Visit status">
               <div className="chips">{VISIT_STATUSES.map(s =>
-                <button key={s} className={'chip' + (v.status === s ? (s === 'Visited' ? ' sel' : ' warn') : '')} onClick={() => update(i, { ...v, status: s })}>{s}</button>)}
+                <button key={s} className={'chip' + (v.status === s ? (s === 'Held' ? ' sel' : ' warn') : '')} onClick={() => update(i, { ...v, status: s })}>{s}</button>)}
               </div>
             </Field>
+            <Field label="Type of visit / stage"><StageSelect value={v.visitStage} onChange={s => update(i, { ...v, visitStage: s })} /></Field>
             <ContactChips people={p.contactsFor(v.companyId)} v={v} onPick={c => update(i, {
               ...v, contactName: c.name, designation: c.designation || v.designation,
               contactPhone: c.phone || v.contactPhone, contactEmail: c.email || v.contactEmail, department: c.department,
@@ -658,6 +658,18 @@ function ContactChips({ people, v, onPick }: { people: Contact[]; v: Visit; onPi
         </button>
       ))}
     </div>
+  )
+}
+
+/** Only the CRM "Activity Types" options; an older free-text value is kept until changed. */
+function StageSelect({ value, onChange }: { value: string; onChange: (s: string) => void }) {
+  const known = VISIT_STAGES.some(s => s.toLowerCase() === value.toLowerCase())
+  return (
+    <select className="input" value={value} onChange={e => onChange(e.target.value)}>
+      <option value="">Choose…</option>
+      {!known && value && <option value={value}>{value} (old)</option>}
+      {VISIT_STAGES.map(s => <option key={s} value={s}>{s}</option>)}
+    </select>
   )
 }
 

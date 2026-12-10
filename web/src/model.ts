@@ -59,13 +59,23 @@ export interface VisitRow {
   department: string
 }
 
+/** Same options, same order, as "Activity Types" on CRM Events, so each visit maps 1:1. */
 export const VISIT_STAGES = [
-  'Introduction', 'Requirement Discussion', 'Demo', 'Proposal / Quotation', 'Follow-up',
-  'Negotiation', 'Order Closing', 'Payment Follow-up', 'Installation / Service', 'Relationship Visit',
+  'SEGMENT PRESENTATION/CUST. REQ.',
+  'MATRIX ADVANTAGE PRESENTATION',
+  'FOLLOWUP',
+  'SALES PRESENTATION',
+  'POC WITH END CUSTOMER',
+  'SOLUTION PRESENTATION',
+  'PRODUCT DEMONSTRATION',
+  'TECHNICAL PRESENTATION',
 ]
-export const VISIT_STATUSES = ['Visited', 'Not Visited', 'Rescheduled', 'Cancelled']
+/** Same as the CRM Event "Status" options used for visits. */
+export const VISIT_STATUSES = ['Held', 'Not Held', 'Rescheduled', 'Cancelled']
+/** Older reports said "Visited" / "Not Visited". */
+export const crmStatus = (s: string) => (s === '' || s === 'Visited' ? 'Held' : s === 'Not Visited' ? 'Not Held' : s)
 /** Visits with these statuses did not happen, so they stay out of the sheets. */
-export const NOT_HELD = new Set(['Not Visited', 'Rescheduled', 'Cancelled'])
+export const NOT_HELD = new Set(['Not Held', 'Not Visited', 'Rescheduled', 'Cancelled'])
 
 export function emptyCompany(): Company {
   return {

@@ -230,7 +230,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         visits.addAll(saved.map { v ->
             val c = contactsFor(v.companyId).firstOrNull { it.name.equals(v.contactName, true) }
             v.copy(
-                status = v.status.ifBlank { "Visited" },
+                status = crmStatus(v.status),
                 contactPhone = v.contactPhone.ifBlank { c?.phone ?: "" },
                 contactEmail = v.contactEmail.ifBlank { c?.email ?: "" },
                 department = v.department.ifBlank { c?.department ?: "" },
