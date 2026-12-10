@@ -135,3 +135,4 @@ h2 { font-size: 1.1rem; font-weight: 700; }
 .login-icon { width: 56px; height: 56px; border-radius: 16px; }
 .login-card h1 { font-size: 1.8rem; font-weight: 800; }
 .err { color: var(--danger); font-weight: 600; font-size: .9rem; }
+.note { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--primary-soft); border-radius: 12px; padding: 4px 6px 4px 12px; margin-bottom: 10px; font-size: .85rem; }

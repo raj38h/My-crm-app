@@ -134,6 +134,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         companies.clear(); companies.addAll(list)
         val saved = api.visitsFor(date.toString())
         visits.clear(); visits.addAll(saved)
+        savedCount = saved.size
         val people = try { api.contacts() } catch (e: ApiException) { emptyList() }
         contacts.clear(); contacts.addAll(people)
     }
@@ -155,7 +156,17 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         task {
             val saved = api.visitsFor(d.toString())
             visits.clear(); visits.addAll(saved)
+            savedCount = saved.size
         }
+    }
+
+    /** How many visits came from a plan already saved for this date (shown so it isn't a surprise). */
+    var savedCount by mutableStateOf(0)
+
+    /** Unticks everything. The saved plan only changes when a new plan is saved. */
+    fun clearSelection() {
+        visits.clear()
+        savedCount = 0
     }
 
     fun isSelected(c: Company) = visits.any { it.companyId == c.id }

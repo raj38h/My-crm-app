@@ -47,6 +47,7 @@ export default function App() {
   const [companies, setCompanies] = useState<Company[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
   const [plan, setPlan] = useState<Visit[]>([])
+  const [savedCount, setSavedCount] = useState(0)
   const [report, setReport] = useState<Visit[]>([])
   const [busy, setBusy] = useState(0)
   const [toast, setToast] = useState('')
@@ -81,6 +82,7 @@ export default function App() {
       const saved = await api.visitsFor(date)
       setPlan(saved)
       setReport(saved)
+      setSavedCount(saved.length)
     })
   }, [signedIn, date, run])
 
@@ -112,14 +114,19 @@ export default function App() {
   }
 
   async function saveAndSend(kind: 'plan' | 'report', text: string, send: boolean) {
+    // Open the WhatsApp tab right away (inside the click), or the browser blocks it as a pop-up.
+    const tab = send ? window.open('', '_blank') : null
     await run(async () => {
       const list = kind === 'plan' ? plan : reportRows
       await api.savePlan(date, list)
       const saved = await api.visitsFor(date)
-      setPlan(saved); setReport(saved)
+      setPlan(saved); setReport(saved); setSavedCount(saved.length)
       setCompanies(await api.companies())
-      if (send) window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener')
-      else say(kind === 'plan' ? 'Plan saved' : 'Report saved')
+      if (send) {
+        const url = 'https://wa.me/?text=' + encodeURIComponent(text)
+        if (tab) tab.location.href = url
+        else window.location.href = url
+      } else say(kind === 'plan' ? 'Plan saved' : 'Report saved')
       setReview(null)
     })
   }
@@ -160,7 +167,8 @@ export default function App() {
       <main className="main">
         {tab === 'plan' && (
           <PlanView
-            companies={companies} plan={plan} setPlan={setPlan} toggle={toggle} contactsFor={contactsFor} accountNo={accountNo}
+            companies={companies} plan={plan} setPlan={setPlan} savedCount={savedCount}
+            onClear={() => { setPlan([]); setSavedCount(0) }} toggle={toggle} contactsFor={contactsFor} accountNo={accountNo}
             onAddCompany={name => run(async () => {
               await api.saveCompany({ ...emptyCompany(), name }, true)
               const list = await api.companies()
@@ -232,6 +240,7 @@ function Login({ onDone }: { onDone: () => void }) {
 
 function PlanView(p: {
   companies: Company[]; plan: Visit[]; setPlan: (f: (v: Visit[]) => Visit[]) => void; toggle: (c: Company) => void
+  savedCount: number; onClear: () => void
   contactsFor: (id: string | null) => Contact[]; accountNo: (id: string | null) => string
   onAddCompany: (name: string) => void; onReview: () => void
 }) {
@@ -251,6 +260,14 @@ function PlanView(p: {
           <h2>Companies</h2>
           <span className="chip sun">{p.plan.length} selected</span>
         </div>
+        {p.plan.length > 0 && (
+          <div className="note">
+            <span>{p.savedCount > 0
+              ? `Showing the plan you saved for this date (${p.savedCount} visit${p.savedCount === 1 ? '' : 's'}).`
+              : `${p.plan.length} selected.`}</span>
+            <button className="link" onClick={p.onClear}>{p.savedCount > 0 ? 'Start fresh' : 'Clear'}</button>
+          </div>
+        )}
         <input className="input search" placeholder="Search companies" value={q} onChange={e => setQ(e.target.value)} />
         {q.trim() && !exact && <button className="link" onClick={() => { p.onAddCompany(q.trim()); setQ('') }}>+ Add new company “{q.trim()}”</button>}
         <div className="pick-list">

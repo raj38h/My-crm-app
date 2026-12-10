@@ -411,6 +411,29 @@ fun PlanScreen(state: AppState) {
                 Busy(state)
             }
             item { UpdateBanner(state) }
+            if (state.savedCount > 0 && state.visits.isNotEmpty()) item {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = x.primarySoft,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Showing the plan you saved for this date (${state.savedCount} visit${if (state.savedCount == 1) "" else "s"}).",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { state.clearSelection() }) { Text("Start fresh") }
+                    }
+                }
+            }
+            if (state.savedCount == 0 && state.visits.isNotEmpty()) item {
+                TextButton(onClick = { state.clearSelection() }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Icon(Icons.Filled.Close, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Clear selection")
+                }
+            }
             item {
                 OutlinedTextField(
                     query, { query = it },

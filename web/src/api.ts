@@ -29,6 +29,10 @@ export const isSignedIn = () => load() !== null
 export const signedInEmail = () => load()?.email ?? ''
 export const signOut = () => localStorage.removeItem(STORE)
 
+class HttpError extends Error {
+  constructor(public code: number, message: string) { super(message) }
+}
+
 async function raw(method: string, path: string, body?: unknown, token?: string, headers: Record<string, string> = {}) {
   const res = await fetch(BASE + path, {
     method,
@@ -45,27 +49,59 @@ async function raw(method: string, path: string, body?: unknown, token?: string,
   if (!res.ok) {
     let msg = ''
     try { const o = JSON.parse(text); msg = o.msg || o.message || o.error_description || o.error || '' } catch { /* not json */ }
-    if (res.status === 401 && token) { signOut(); throw new ApiError('Session expired. Please sign in again.') }
-    throw new ApiError(msg || `Request failed (${res.status})`)
+    throw new HttpError(res.status, msg || `Request failed (${res.status})`)
   }
   return text ? JSON.parse(text) : null
+}
+
+let refreshing: Promise<string> | null = null
+
+/**
+ * One refresh at a time: Supabase refresh tokens are single-use, so parallel refreshes can get the
+ * session revoked. Only a refresh token the server rejects signs Raj out; a network blip does not.
+ */
+function refresh(): Promise<string> {
+  refreshing ??= (async () => {
+    const s = load()
+    if (!s) throw new ApiError('Please sign in again')
+    try {
+      const o = await raw('POST', '/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh_token })
+      save(o, s.email)
+      return o.access_token as string
+    } catch (e) {
+      if (e instanceof HttpError && [400, 401, 403].includes(e.code)) {
+        signOut()
+        throw new ApiError('Session expired. Please sign in again.')
+      }
+      throw e
+    }
+  })().finally(() => { refreshing = null })
+  return refreshing
 }
 
 async function token(): Promise<string> {
   const s = load()
   if (!s) throw new ApiError('Please sign in again')
   if (Date.now() / 1000 < s.expires_at) return s.access_token
-  const o = await raw('POST', '/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh_token })
-  save(o, s.email)
-  return o.access_token
+  return refresh()
 }
 
 async function req(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-  return raw(method, path, body, await token(), headers)
+  try {
+    return await raw(method, path, body, await token(), headers)
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.code !== 401) throw toApi(e)
+    // Token rejected early (clock skew, revoked): refresh once and try again.
+    try { return await raw(method, path, body, await refresh(), headers) } catch (e2) { throw toApi(e2) }
+  }
 }
 
+const toApi = (e: unknown) => (e instanceof HttpError ? new ApiError(e.message) : e)
+
 export async function signIn(email: string, password: string) {
-  save(await raw('POST', '/auth/v1/token?grant_type=password', { email, password }), email)
+  try {
+    save(await raw('POST', '/auth/v1/token?grant_type=password', { email, password }), email)
+  } catch (e) { throw toApi(e) }
 }
 
 export async function companies(): Promise<Company[]> {

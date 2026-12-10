@@ -11,6 +11,9 @@ import java.net.URLEncoder
 
 class ApiException(message: String) : Exception(message)
 
+/** An HTTP error from Supabase, before it is turned into a message for the screen. */
+class HttpException(val code: Int, message: String) : Exception(message)
+
 /**
  * Small Supabase client over plain HTTP (Auth + PostgREST).
  * Keeps the session in SharedPreferences and refreshes it when it expires.
@@ -49,15 +52,30 @@ class SupabaseApi(context: Context) {
             .putString("refresh_token", o.getString("refresh_token"))
             .putLong("expires_at", System.currentTimeMillis() / 1000 + expiresIn - 60)
             .putString("email", o.optJSONObject("user")?.optString("email") ?: email)
-            .apply()
+            .commit() // write now, so a closed app never loses a rotated refresh token
     }
 
-    private fun refreshIfNeeded() {
+    private val refreshLock = Any()
+
+    /**
+     * Gets a fresh access token. One refresh at a time: Supabase refresh tokens are single-use,
+     * and two parallel refreshes could get the whole session revoked. Only a refresh token the
+     * server rejects signs Raj out; no network or a server hiccup keeps him signed in.
+     */
+    private fun refresh(force: Boolean) = synchronized(refreshLock) {
         val expiresAt = prefs.getLong("expires_at", 0)
-        if (System.currentTimeMillis() / 1000 < expiresAt) return
+        if (!force && System.currentTimeMillis() / 1000 < expiresAt) return@synchronized
         val refresh = prefs.getString("refresh_token", null) ?: throw ApiException("Please sign in again")
         val body = JSONObject().put("refresh_token", refresh)
-        val res = rawRequest("POST", "/auth/v1/token?grant_type=refresh_token", body.toString(), null, emptyMap())
+        val res = try {
+            rawRequest("POST", "/auth/v1/token?grant_type=refresh_token", body.toString(), null, emptyMap())
+        } catch (e: HttpException) {
+            if (e.code == 400 || e.code == 401 || e.code == 403) {
+                prefs.edit().remove("refresh_token").commit()
+                throw ApiException("Session expired. Please sign in again.")
+            }
+            throw ApiException(e.message ?: "Request failed")
+        }
         saveSession(JSONObject(res))
     }
 
@@ -191,12 +209,20 @@ class SupabaseApi(context: Context) {
         extraHeaders: Map<String, String> = emptyMap(),
     ): String = withContext(Dispatchers.IO) {
         if (baseUrl.contains("YOUR-PROJECT")) throw ApiException("App is not connected to Supabase yet")
-        val token = if (auth) {
-            refreshIfNeeded()
-            prefs.getString("access_token", null)
-        } else null
-        rawRequest(method, path, body, token, extraHeaders)
+        if (!auth) return@withContext wrap { rawRequest(method, path, body, null, extraHeaders) }
+        refresh(force = false)
+        try {
+            rawRequest(method, path, body, prefs.getString("access_token", null), extraHeaders)
+        } catch (e: HttpException) {
+            if (e.code != 401) throw ApiException(e.message ?: "Request failed")
+            // Token rejected early (clock skew, revoked): refresh once and try again.
+            refresh(force = true)
+            wrap { rawRequest(method, path, body, prefs.getString("access_token", null), extraHeaders) }
+        }
     }
+
+    private inline fun wrap(block: () -> String): String =
+        try { block() } catch (e: HttpException) { throw ApiException(e.message ?: "Request failed") }
 
     private fun rawRequest(
         method: String,
@@ -229,11 +255,7 @@ class SupabaseApi(context: Context) {
                         .ifBlank { o.optString("error_description") }
                         .ifBlank { o.optString("error") }
                 } catch (e: Exception) { "" }
-                if (code == 401 && token != null) {
-                    prefs.edit().remove("refresh_token").apply()
-                    throw ApiException("Session expired. Please sign in again.")
-                }
-                throw ApiException(msg.ifBlank { "Request failed ($code)" })
+                throw HttpException(code, msg.ifBlank { "Request failed ($code)" })
             }
             return text
         } finally {
