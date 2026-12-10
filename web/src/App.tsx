@@ -12,7 +12,6 @@ import { buildXlsx } from './xlsx.ts'
 type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts' | 'assistant'
 
 const APK_URL = 'https://github.com/raj38h/My-crm-app/releases/latest'
-const CLAUDE_URL = 'https://claude.ai'
 const SYNC_TEXT = 'Sync CRM now'
 
 function niceDate(iso: string) {
@@ -487,6 +486,7 @@ function HistoryView(p: {
 
 function AssistantView({ todos, loaded, say, onRefresh }: { todos: Todo[]; loaded: boolean; say: (s: string) => void; onRefresh: () => void }) {
   const [perm, setPerm] = useState('Notification' in window ? Notification.permission : 'denied')
+  const [sync, setSync] = useState<null | { url: string; copied: boolean }>(null)
   return (
     <section className="panel">
       <div className="panel-head">
@@ -494,12 +494,12 @@ function AssistantView({ todos, loaded, say, onRefresh }: { todos: Todo[]; loade
         <span className="muted">Claude works through this list in your Chrome every evening while your PC is on.</span>
       </div>
       <div className="row gap">
-        <button className="btn" disabled={!todos.length} onClick={() => {
+        <button className="btn" disabled={!todos.length} onClick={async () => {
           // Claude starts the CRM run when it gets this message in the project chat.
-          const tab = window.open(CLAUDE_URL, '_blank')
-          navigator.clipboard.writeText(SYNC_TEXT).catch(() => {})
-          if (!tab) window.location.href = CLAUDE_URL
-          say(`Copied "${SYNC_TEXT}". Paste it in your CRM project chat in Claude (PC and Chrome on).`)
+          const copied = await navigator.clipboard.writeText(SYNC_TEXT).then(() => true, () => false)
+          let url = ''
+          try { url = (await api.profile()).claudeUrl ?? '' } catch { /* falls back below */ }
+          setSync({ url: url || 'https://claude.ai', copied })
         }}>Sync CRM now</button>
         <button className="btn soft" onClick={onRefresh}>Refresh</button>
         {perm === 'default' && (
@@ -507,6 +507,19 @@ function AssistantView({ todos, loaded, say, onRefresh }: { todos: Todo[]; loade
         )}
       </div>
       {loaded && !todos.length && <div className="empty big">All done. Nothing waiting in the CRM.</div>}
+      {sync && (
+        <Modal title="Sync CRM now" onClose={() => setSync(null)}>
+          <ol className="steps">
+            <li>{sync.copied ? <>Copied <b>{SYNC_TEXT}</b>.</> : <>Copy this: <b>{SYNC_TEXT}</b></>}</li>
+            <li>Open your CRM chat in Claude, paste it in the message box and press Send.</li>
+            <li>Claude adds the data in your Chrome. Keep the PC and Chrome on.</li>
+          </ol>
+          <div className="row gap end">
+            <button className="btn soft" onClick={() => setSync(null)}>Close</button>
+            <a className="btn" href={sync.url} target="_blank" rel="noopener" onClick={() => { say('Paste "Sync CRM now" in the chat and press Send'); setSync(null) }}>Open CRM chat</a>
+          </div>
+        </Modal>
+      )}
       {TODO_KINDS.map(kind => {
         const list = todos.filter(t => t.kind === kind)
         if (!list.length) return null
