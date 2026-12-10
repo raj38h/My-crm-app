@@ -327,14 +327,7 @@ fun PlanScreen(state: AppState) {
     val context = LocalContext.current
     val x = LocalExtra.current
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("All") }
-    val filtered = state.companies.filter { c ->
-        c.name.contains(query.trim(), ignoreCase = true) && when (filter) {
-            "All" -> true
-            "No A/C ID" -> c.crmAccountNo.isBlank()
-            else -> rawDataState(c, state.contactsFor(c.id)) == filter
-        }
-    }
+    val filtered = state.companies.filter { it.name.contains(query.trim(), ignoreCase = true) }
     val exact = state.companies.any { it.name.equals(query.trim(), ignoreCase = true) }
 
     Scaffold(
@@ -735,7 +728,14 @@ fun CompaniesScreen(state: AppState) {
     var exporting by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val filtered = state.companies.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    var filter by remember { mutableStateOf("All") }
+    val filtered = state.companies.filter { c ->
+        c.name.contains(query.trim(), ignoreCase = true) && when (filter) {
+            "All" -> true
+            "No A/C ID" -> c.crmAccountNo.isBlank()
+            else -> rawDataState(c, state.contactsFor(c.id)) == filter
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
