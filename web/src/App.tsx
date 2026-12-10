@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from './api.ts'
 import {
-  NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, emailProblem, rawDataMissing, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, emailProblem, rawDataMissing, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
@@ -468,7 +468,10 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<null | { c: Company; isNew: boolean }>(null)
   const [settings, setSettings] = useState<Profile | null>(null)
-  const list = p.companies.filter(c => (c.name + ' ' + c.crmAccountNo + ' ' + c.industry).toLowerCase().includes(q.trim().toLowerCase()))
+  const [filter, setFilter] = useState('All')
+  const people = (id: string) => p.contacts.filter(x => x.companyId === id)
+  const matches = (c: Company, f: string) => f === 'All' || (f === 'No A/C ID' ? !c.crmAccountNo.trim() : rawDataState(c, people(c.id)) === f)
+  const list = p.companies.filter(c => matches(c, filter) && (c.name + ' ' + c.crmAccountNo + ' ' + c.industry).toLowerCase().includes(q.trim().toLowerCase()))
   const stamp = dmyShort(todayIso())
 
   const exportSheet = (vertical: boolean) => p.run(async () => {
@@ -490,6 +493,9 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
         </div>
       </div>
       <input className="input search" placeholder="Search name, A/C ID or industry" value={q} onChange={e => setQ(e.target.value)} />
+      <div className="chips">{COMPANY_FILTERS.map(f =>
+        <button key={f} className={'chip' + (filter === f ? ' sel' : '')} onClick={() => setFilter(f)}>{f} · {p.companies.filter(c => matches(c, f)).length}</button>)}
+      </div>
       <div className="table-wrap">
         <table className="table">
           <thead><tr><th>#</th><th>Company</th><th>A/C ID</th><th>Type</th><th>Industry</th><th>Contact</th></tr></thead>
@@ -498,7 +504,7 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
               <tr key={c.id} onClick={() => setEdit({ c, isNew: false })}>
                 <td className="muted">{c.sr ?? ''}</td>
                 <td className="strong">{c.name}</td>
-                <td>{c.crmAccountNo || (c.rawDataStatus && <span className="muted">Raw Data {c.rawDataStatus.toLowerCase()}</span>)}</td>
+                <td>{c.crmAccountNo || <span className="muted">{rawDataState(c, people(c.id))}</span>}</td>
                 <td><TypeTag type={c.customerType} /></td>
                 <td>{c.industry}</td>
                 <td>{[c.contactName, c.designation].filter(Boolean).join(' · ')}</td>

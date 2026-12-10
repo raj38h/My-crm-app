@@ -179,3 +179,12 @@ export function rawDataMissing(c: Company, contacts: Contact[]): string[] {
   if (!c.pincode.trim()) out.push('PIN code')
   return out
 }
+
+/** Where a company stands for the CRM: '' when it has an account. */
+export function rawDataState(c: Company, contacts: Contact[]): string {
+  if (c.crmAccountNo.trim()) return ''
+  if (c.rawDataStatus.toLowerCase() === 'sent') return 'Awaiting approval'
+  return contacts.length ? 'Raw Data pending' : 'No A/C ID'
+}
+
+export const COMPANY_FILTERS = ['All', 'Raw Data pending', 'Awaiting approval', 'No A/C ID']

@@ -196,3 +196,13 @@ fun rawDataMissing(c: Company, contacts: List<Contact>): List<String> {
     if (c.pincode.isBlank()) out += "PIN code"
     return out
 }
+
+/** Where a company stands for the CRM: an account, Raw Data waiting for approval, Raw Data to create, or no contact yet. */
+fun rawDataState(c: Company, contacts: List<Contact>): String = when {
+    c.crmAccountNo.isNotBlank() -> ""
+    c.rawDataStatus.equals("Sent", true) -> "Awaiting approval"
+    contacts.isNotEmpty() -> "Raw Data pending"
+    else -> "No A/C ID"
+}
+
+val COMPANY_FILTERS = listOf("All", "Raw Data pending", "Awaiting approval", "No A/C ID")

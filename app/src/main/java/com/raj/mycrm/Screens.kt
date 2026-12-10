@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -326,7 +327,14 @@ fun PlanScreen(state: AppState) {
     val context = LocalContext.current
     val x = LocalExtra.current
     var query by remember { mutableStateOf("") }
-    val filtered = state.companies.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    var filter by remember { mutableStateOf("All") }
+    val filtered = state.companies.filter { c ->
+        c.name.contains(query.trim(), ignoreCase = true) && when (filter) {
+            "All" -> true
+            "No A/C ID" -> c.crmAccountNo.isBlank()
+            else -> rawDataState(c, state.contactsFor(c.id)) == filter
+        }
+    }
     val exact = state.companies.any { it.name.equals(query.trim(), ignoreCase = true) }
 
     Scaffold(
@@ -753,6 +761,14 @@ fun CompaniesScreen(state: AppState) {
                 query, { query = it }, "Search", leading = Icons.Filled.Search,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                COMPANY_FILTERS.forEach { f ->
+                    val n = if (f == "All") state.companies.size else state.companies.count {
+                        if (f == "No A/C ID") it.crmAccountNo.isBlank() else rawDataState(it, state.contactsFor(it.id)) == f
+                    }
+                    FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text("$f · $n") }, shape = pill)
+                }
+            }
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
@@ -776,7 +792,7 @@ fun CompaniesScreen(state: AppState) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     TypeTag(c.customerType)
                                     val n = state.contactsFor(c.id).size
-                            val crm = c.crmAccountNo.ifBlank { if (c.rawDataStatus.isNotBlank()) "Raw Data ${c.rawDataStatus.lowercase()}" else "" }
+                            val crm = c.crmAccountNo.ifBlank { rawDataState(c, state.contactsFor(c.id)) }
                             val sub = listOf(crm, c.contactName, if (n > 1) "$n contacts" else "").filter { it.isNotBlank() }.joinToString(" · ")
                                     if (sub.isNotBlank()) {
                                         Spacer(Modifier.width(6.dp))
