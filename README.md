@@ -17,4 +17,4 @@ Download `VisitPlan-N.apk` on the phone and open it (allow "install unknown apps
 
 - Backend: Supabase (free tier). Schema in `supabase/migrations/`.
 - Set `SUPABASE_URL` and `SUPABASE_KEY` (publishable key) in `gradle.properties`.
-- The signing key in `keystore/` is for this personal sideloaded app only, so updates install over the old version.
+- The release signing key is stored as GitHub Actions secrets (`KEYSTORE_B64`, `KEYSTORE_PASSWORD`), not in the repo.

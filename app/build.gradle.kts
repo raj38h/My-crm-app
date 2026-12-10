@@ -22,24 +22,27 @@ android {
         buildConfigField("String", "SUPABASE_KEY", "\"$supabaseKey\"")
     }
 
+    // Release key comes from CI secrets (KEYSTORE_B64 / KEYSTORE_PASSWORD), never from the repo.
+    // A fixed key lets each new APK install over the old one.
+    val keystoreFile = rootProject.file("release.jks")
+    val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
+    val hasReleaseKey = keystoreFile.exists() && !keystorePassword.isNullOrEmpty()
+
     signingConfigs {
-        // Fixed key kept in the repo so each new APK installs over the old one.
-        // This is a personal sideloaded app; it is not for the Play Store.
-        create("personal") {
-            storeFile = rootProject.file("keystore/personal.jks")
-            storePassword = "mycrmapp"
-            keyAlias = "mycrm"
-            keyPassword = "mycrmapp"
+        if (hasReleaseKey) {
+            create("personal") {
+                storeFile = keystoreFile
+                storePassword = keystorePassword
+                keyAlias = "mycrm"
+                keyPassword = keystorePassword
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("personal")
-        }
-        debug {
-            signingConfig = signingConfigs.getByName("personal")
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("personal") else signingConfigs.getByName("debug")
         }
     }
 
