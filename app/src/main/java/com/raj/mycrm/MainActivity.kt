@@ -26,7 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Report }
+enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Report, History }
 
 /** All app state in one place, so the screens stay simple. */
 class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private val context: Context) {
@@ -252,6 +252,8 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         api.savePlan(date.toString(), visits.toList())
         val list = api.companies()
         companies.clear(); companies.addAll(list)
+        savedCount = visits.size
+        screen = Screen.Plan
         shareToWhatsApp(text)
     }
 
@@ -261,8 +263,40 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         val list = api.companies()
         companies.clear(); companies.addAll(list)
         savedCount = visits.size
+        screen = Screen.Plan
         toast(if (reviewingReport) "Report saved" else "Plan saved for ${date.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy"))}")
     }
+
+    // ---------- History ----------
+
+    /** Past days, newest first, each with its visits. */
+    val history = mutableStateListOf<Pair<LocalDate, List<VisitRow>>>()
+
+    fun openHistory() {
+        screen = Screen.History
+        task {
+            val rows = api.allVisits()
+            history.clear()
+            history.addAll(rows.groupBy { it.date }.toSortedMap(compareByDescending { it }).map { it.key to it.value })
+        }
+    }
+
+    /** The plan or report text of a past day, shown read-only from History. */
+    var historyText by mutableStateOf<Pair<String, String>?>(null)
+
+    fun showHistory(day: LocalDate, report: Boolean) = task {
+        val saved = api.visitsFor(day.toString())
+        val text = if (report) ReportFormatter.report(day, saved) { accountNo(it) } else ReportFormatter.format(day, saved)
+        historyText = (if (report) "Report" else "Plan") + " · " + day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy")) to text
+    }
+
+    /** Opens a past day on the Plan screen to change it. */
+    fun editDay(day: LocalDate) {
+        changeDate(day)
+        screen = Screen.Plan
+    }
+
+    fun shareText(text: String) = shareToWhatsApp(text)
 
     fun copy(text: String = reportText()) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -324,6 +358,7 @@ fun App(api: SupabaseApi) {
         Screen.Details -> DetailsScreen(state)
         Screen.Review -> ReviewScreen(state)
         Screen.Report -> ReportScreen(state)
+        Screen.History -> HistoryScreen(state)
         Screen.Plan, Screen.Companies, Screen.Contacts -> TabsShell(state)
     }
 }

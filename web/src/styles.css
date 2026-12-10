@@ -136,3 +136,6 @@ h2 { font-size: 1.1rem; font-weight: 700; }
 .login-card h1 { font-size: 1.8rem; font-weight: 800; }
 .err { color: var(--danger); font-weight: 600; font-size: .9rem; }
 .note { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--primary-soft); border-radius: 12px; padding: 4px 6px 4px 12px; margin-bottom: 10px; font-size: .85rem; }
+.hist { margin: 12px 0; padding-left: 18px; font-size: .88rem; line-height: 1.6; }
+.final.ro { white-space: pre-wrap; font-family: inherit; min-height: 0; max-height: 60vh; overflow: auto; margin: 0; }
+a.btn { text-decoration: none; display: inline-block; }

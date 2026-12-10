@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import * as api from './api.ts'
 import {
   NOT_HELD, VISIT_STAGES, VISIT_STATUSES, contactLabel, dmyShort, emptyCompany, todayIso, visitFromCompany,
-  type Company, type Contact, type Profile, type Visit,
+  type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
 import { trackerSheet, verticalSheet } from './sheets.ts'
 import { buildXlsx } from './xlsx.ts'
 
-type Tab = 'plan' | 'report' | 'companies' | 'contacts'
+type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts'
 
 const APK_URL = 'https://github.com/raj38h/My-crm-app/releases/latest'
 
@@ -128,6 +128,7 @@ export default function App() {
         else window.location.href = url
       } else say(kind === 'plan' ? 'Plan saved' : 'Report saved')
       setReview(null)
+      setTab('plan')
     })
   }
 
@@ -140,7 +141,7 @@ export default function App() {
           <div className="hero-top">
             <div className="brand"><img src="/icon.svg" alt="" /> Visit Plan</div>
             <nav className="tabs">
-              {([['plan', "Today's Plan"], ['report', 'Day report'], ['companies', 'Companies'], ['contacts', 'Contacts']] as [Tab, string][])
+              {([['plan', "Today's Plan"], ['report', 'Day report'], ['history', 'History'], ['companies', 'Companies'], ['contacts', 'Contacts']] as [Tab, string][])
                 .map(([t, label]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label}</button>)}
             </nav>
             <div className="hero-right">
@@ -184,6 +185,12 @@ export default function App() {
             rows={reportRows} setRows={setReport} contactsFor={contactsFor} accountNo={accountNo}
             goPlan={() => setTab('plan')}
             onReview={() => setReview({ kind: 'report', text: reportText(date, reportRows, accountNo) })}
+          />
+        )}
+        {tab === 'history' && (
+          <HistoryView
+            run={run} say={say} accountNo={accountNo}
+            onEdit={d => { setDate(d); setTab('plan') }}
           />
         )}
         {tab === 'companies' && <CompaniesView companies={companies} reload={reloadCompanies} run={run} say={say} />}
@@ -359,7 +366,7 @@ function ReportView(p: {
               <span className="badge solid">{String(i + 1).padStart(2, '0')}</span>
               <div className="grow">
                 <div className="name">{v.companyName}</div>
-                <div className="sub">{[p.accountNo(v.companyId) && `A/C ${p.accountNo(v.companyId)}`, v.customerType, v.visitStage, v.meetingTime].filter(Boolean).join(' · ')}</div>
+                <div className="sub">{[v.customerType, v.visitStage].filter(Boolean).join(' · ')}</div>
               </div>
             </div>
             <Field label="Visit status">
@@ -380,15 +387,69 @@ function ReportView(p: {
             </div>
             <Field label="Consultant / project name"><input className="input" value={v.consultant} onChange={e => update(i, { ...v, consultant: e.target.value })} /></Field>
             <Field label="Feedback"><textarea className="input area" placeholder="What was discussed" value={v.feedback} onChange={e => update(i, { ...v, feedback: e.target.value })} /></Field>
-            <div className="grid2">
-              <Field label="Next action"><input className="input" value={v.nextAction} onChange={e => update(i, { ...v, nextAction: e.target.value })} /></Field>
-              <Field label="Next follow-up date">
-                <input className="input" type="date" value={shortToIso(v.nextDate)} onChange={e => update(i, { ...v, nextDate: e.target.value ? dmyShort(e.target.value) : '' })} />
-              </Field>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+// ---------------- History ----------------
+
+function HistoryView(p: {
+  run: (f: () => Promise<void>) => Promise<void>; say: (s: string) => void
+  accountNo: (id: string | null) => string; onEdit: (date: string) => void
+}) {
+  const [days, setDays] = useState<[string, VisitRow[]][] | null>(null)
+  const [show, setShow] = useState<null | { title: string; text: string }>(null)
+  useEffect(() => {
+    p.run(async () => {
+      const rows = await api.allVisits()
+      const m = new Map<string, VisitRow[]>()
+      for (const r of rows) { if (!m.has(r.date)) m.set(r.date, []); m.get(r.date)!.push(r) }
+      setDays([...m.entries()].sort((a, b) => b[0].localeCompare(a[0])))
+    })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const open = (d: string, report: boolean) => p.run(async () => {
+    const v = await api.visitsFor(d)
+    setShow({ title: `${report ? 'Report' : 'Plan'} · ${dmyShort(d)}`, text: report ? reportText(d, v) : planText(d, v) })
+  })
+  return (
+    <section className="panel">
+      <div className="panel-head"><h2>History</h2><span className="muted">Past plans and reports</span></div>
+      {days && !days.length && <div className="empty big">No saved days yet. Plans and reports you save will show up here.</div>}
+      <div className="cards two">
+        {(days ?? []).map(([d, rows]) => (
+          <div className="card" key={d}>
+            <div className="card-head">
+              <div className="grow"><div className="name">{niceDate(d)}</div></div>
+              <span className="chip">{rows.length} visit{rows.length === 1 ? '' : 's'}</span>
+            </div>
+            <ul className="hist">
+              {rows.map((r, i) => (
+                <li key={i} className={NOT_HELD.has(r.status) ? 'muted' : ''}>
+                  {r.companyName}{NOT_HELD.has(r.status) ? ` (${r.status})` : ''}{r.feedback ? ` – ${r.feedback}` : ''}
+                </li>
+              ))}
+            </ul>
+            <div className="row gap">
+              <button className="btn soft" onClick={() => open(d, false)}>Plan</button>
+              <button className="btn soft" onClick={() => open(d, true)}>Report</button>
+              <span className="grow" />
+              <button className="link" onClick={() => p.onEdit(d)}>Edit</button>
             </div>
           </div>
         ))}
       </div>
+      {show && (
+        <Modal title={show.title} onClose={() => setShow(null)} wide>
+          <pre className="final ro">{show.text}</pre>
+          <div className="row gap end">
+            <button className="btn soft" onClick={() => { navigator.clipboard.writeText(show.text); p.say('Copied') }}>Copy</button>
+            <a className="btn wa" target="_blank" rel="noopener" href={'https://wa.me/?text=' + encodeURIComponent(show.text)}>Send on WhatsApp</a>
+          </div>
+        </Modal>
+      )}
     </section>
   )
 }

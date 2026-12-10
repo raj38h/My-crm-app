@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Business
@@ -366,7 +367,7 @@ fun PlanScreen(state: AppState) {
                                 color = Color.White.copy(alpha = 0.85f),
                                 modifier = Modifier.weight(1f),
                             )
-                            HeroIcon(Icons.Filled.Business, "Companies") { state.screen = Screen.Companies }
+                            HeroIcon(Icons.Filled.History, "History") { state.openHistory() }
                             Spacer(Modifier.width(8.dp))
                             HeroIcon(Icons.AutoMirrored.Filled.Logout, "Sign out") {
                                 state.api.signOut(); state.screen = Screen.Login
@@ -920,7 +921,6 @@ fun CompaniesScreen(state: AppState) {
 
 // ---------------- Daily report: what happened at each visit ----------------
 
-private val followFormat = DateTimeFormatter.ofPattern("dd-MM-yy")
 
 @Composable
 fun ReportScreen(state: AppState) {
@@ -957,15 +957,6 @@ fun ReportScreen(state: AppState) {
                         people = state.contactsFor(v.companyId),
                         accountNo = state.accountNo(v.companyId),
                         onChange = { if (i < state.visits.size) state.visits[i] = it },
-                        onPickDate = {
-                            val d = runCatching { LocalDate.parse(v.nextDate, followFormat) }.getOrNull()
-                                ?: state.date.plusDays(7)
-                            DatePickerDialog(context, { _, y, m, day ->
-                                if (i < state.visits.size) state.visits[i] = state.visits[i].copy(
-                                    nextDate = LocalDate.of(y, m + 1, day).format(followFormat)
-                                )
-                            }, d.year, d.monthValue - 1, d.dayOfMonth).show()
-                        },
                     )
                 }
             }
@@ -980,7 +971,6 @@ private fun ReportCard(
     people: List<Contact>,
     accountNo: String,
     onChange: (Visit) -> Unit,
-    onPickDate: () -> Unit,
 ) {
     val x = LocalExtra.current
     Surface(
@@ -997,7 +987,6 @@ private fun ReportCard(
                 Column(Modifier.weight(1f)) {
                     Text(visit.companyName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val sub = listOf(
-                        accountNo.takeIf { it.isNotBlank() }?.let { "A/C $it" },
                         visit.customerType,
                         visit.visitStage.takeIf { it.isNotBlank() },
                     ).filterNotNull().joinToString(" · ")
@@ -1059,21 +1048,85 @@ private fun ReportCard(
                 keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 singleLine = false,
             )
-            AppField(
-                visit.nextAction, { onChange(visit.copy(nextAction = it)) }, "Next action",
-                keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
-            OutlinedButton(
-                onClick = onPickDate,
-                shape = MaterialTheme.shapes.small,
-                border = BorderStroke(1.dp, x.border),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+        }
+    }
+}
+
+// ---------------- History: past plans and reports ----------------
+
+private val historyDay = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+
+@Composable
+fun HistoryScreen(state: AppState) {
+    val x = LocalExtra.current
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { InnerBar("History", "Past plans and reports", onBack = { state.screen = Screen.Plan }) },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Busy(state)
+            if (state.history.isEmpty() && !state.busy) EmptyState("No saved days yet", "Plans and reports you save will show up here.")
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Filled.CalendarMonth, null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (visit.nextDate.isBlank()) "Set next follow-up date" else "Follow up on ${visit.nextDate}")
+                items(state.history, key = { it.first.toString() }) { (day, rows) ->
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, x.border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(day.format(historyDay), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                Text("${rows.size} visit${if (rows.size == 1) "" else "s"}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            }
+                            rows.forEach { r ->
+                                val missed = r.status in NOT_HELD
+                                Text(
+                                    "• ${r.companyName}" + (if (missed) " (${r.status})" else "") + (if (r.feedback.isNotBlank()) " – ${r.feedback}" else ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (missed) x.muted else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { state.showHistory(day, report = false) }, shape = pill) { Text("Plan") }
+                                OutlinedButton(onClick = { state.showHistory(day, report = true) }, shape = pill) { Text("Report") }
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { state.editDay(day) }) { Text("Edit") }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    state.historyText?.let { (title, text) ->
+        AlertDialog(
+            onDismissRequest = { state.historyText = null },
+            confirmButton = { TextButton(onClick = { state.shareText(text) }) { Text("Send on WhatsApp") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { state.copy(text) }) { Text("Copy") }
+                    TextButton(onClick = { state.historyText = null }) { Text("Close") }
+                }
+            },
+            title = { Text(title) },
+            text = {
+                Box(
+                    Modifier.heightIn(max = 480.dp).clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .verticalScroll(rememberScrollState()).padding(12.dp)
+                ) {
+                    Text(text, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+        )
     }
 }
 

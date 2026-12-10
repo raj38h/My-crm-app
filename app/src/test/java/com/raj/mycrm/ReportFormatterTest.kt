@@ -53,11 +53,9 @@ class ReportFormatterTest {
             Date: 10-12-26
 
             *01.Customer Name :*Acme Ltd
-            A/C ID : ACC1
             Type of Customer : New
             Type of Visit/Stage : Demo
             Visit Status : Visited
-            Meeting time : 11:00 AM
             Contact Person Name : A Person
             Department : 
             Designation : Manager
@@ -65,24 +63,18 @@ class ReportFormatterTest {
             Email ID : a@b.c
             Consultant/Project Name: 
             Feedback : Liked the demo
-            Next Action : Send quote
-            Next Follow-up Date : 17-12-26
 
             *02.Customer Name :*Beta Co
-            A/C ID : 
             Type of Customer : Existing
             Type of Visit/Stage : 
             Visit Status : Rescheduled
-            Meeting time : 
             Contact Person Name : 
             Department : 
             Designation : 
             Contact No : 
             Email ID : 
             Consultant/Project Name: 
-            Feedback : 
-            Next Action : 
-            Next Follow-up Date :
+            Feedback :
         """.trimIndent()
         assertEquals(expected, text)
     }

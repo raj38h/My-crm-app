@@ -20,10 +20,10 @@ test('report text has status, contact details and feedback', () => {
   const v = { ...visitFromCompany(acme), feedback: 'Liked it', contactPhone: '999' }
   const t = reportText('2026-12-10', [v], id => (id === 'c1' ? 'ACC1' : ''))
   assert.match(t, /^Today's Report\nDate: 10-12-26/)
-  assert.match(t, /A\/C ID : ACC1\n/)
+  assert.doesNotMatch(t, /A\/C ID|Meeting time|Next Action|Follow-up/)
   assert.match(t, /Visit Status : Visited\n/)
   assert.match(t, /Contact No : 999\n/)
-  assert.match(t, /Feedback : Liked it\n/)
+  assert.match(t, /Feedback : Liked it$/)
 })
 
 test('sheets skip visits that did not happen', () => {
