@@ -57,6 +57,19 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         rowsLoaded = true
     }
 
+    /** Copies "Sync CRM now" and opens Claude: pasted in the CRM project chat, it starts the CRM run right away. */
+    fun syncNow() {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Sync", "Sync CRM now"))
+        val app = context.packageManager.getLaunchIntentForPackage("com.anthropic.claude")
+        val open = app ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://claude.ai"))
+        try {
+            context.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+        }
+        toast("Copied \"Sync CRM now\". Paste it in your CRM project chat in Claude (PC and Chrome on).")
+    }
+
     private suspend fun refreshRows() {
         val rows = api.allVisits()
         allRows.clear(); allRows.addAll(rows)

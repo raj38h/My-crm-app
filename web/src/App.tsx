@@ -12,6 +12,8 @@ import { buildXlsx } from './xlsx.ts'
 type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts' | 'assistant'
 
 const APK_URL = 'https://github.com/raj38h/My-crm-app/releases/latest'
+const CLAUDE_URL = 'https://claude.ai'
+const SYNC_TEXT = 'Sync CRM now'
 
 function niceDate(iso: string) {
   const [y, m, d] = iso.split('-').map(Number)
@@ -220,7 +222,7 @@ export default function App() {
         {tab === 'companies' && <CompaniesView companies={companies} contacts={contacts} reload={reloadCompanies} run={run} say={say} />}
         {tab === 'contacts' && <ContactsView contacts={contacts} companies={companies} reload={reloadContacts} run={run} />}
         {tab === 'assistant' && (
-          <AssistantView todos={todos} loaded={allRows !== null} onRefresh={() => { reloadCompanies(); reloadContacts(); reloadVisits() }} />
+          <AssistantView todos={todos} loaded={allRows !== null} say={say} onRefresh={() => { reloadCompanies(); reloadContacts(); reloadVisits() }} />
         )}
       </main>
 
@@ -483,7 +485,7 @@ function HistoryView(p: {
 
 // ---------------- Assistant ----------------
 
-function AssistantView({ todos, loaded, onRefresh }: { todos: Todo[]; loaded: boolean; onRefresh: () => void }) {
+function AssistantView({ todos, loaded, say, onRefresh }: { todos: Todo[]; loaded: boolean; say: (s: string) => void; onRefresh: () => void }) {
   const [perm, setPerm] = useState('Notification' in window ? Notification.permission : 'denied')
   return (
     <section className="panel">
@@ -492,6 +494,13 @@ function AssistantView({ todos, loaded, onRefresh }: { todos: Todo[]; loaded: bo
         <span className="muted">Claude works through this list in your Chrome every evening while your PC is on.</span>
       </div>
       <div className="row gap">
+        <button className="btn" disabled={!todos.length} onClick={() => {
+          // Claude starts the CRM run when it gets this message in the project chat.
+          const tab = window.open(CLAUDE_URL, '_blank')
+          navigator.clipboard.writeText(SYNC_TEXT).catch(() => {})
+          if (!tab) window.location.href = CLAUDE_URL
+          say(`Copied "${SYNC_TEXT}". Paste it in your CRM project chat in Claude (PC and Chrome on).`)
+        }}>Sync CRM now</button>
         <button className="btn soft" onClick={onRefresh}>Refresh</button>
         {perm === 'default' && (
           <button className="btn soft" onClick={() => Notification.requestPermission().then(setPerm)}>Turn on alerts</button>
