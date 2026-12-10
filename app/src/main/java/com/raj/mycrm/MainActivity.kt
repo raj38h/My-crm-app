@@ -26,7 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-enum class Screen { Login, Plan, Details, Review, Companies, Contacts }
+enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Report }
 
 /** All app state in one place, so the screens stay simple. */
 class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private val context: Context) {
@@ -201,14 +201,42 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
     /** The final message Raj can edit by hand before sending. */
     var finalText by mutableStateOf("")
 
+    /** True when the review screen holds the evening report rather than the morning plan. */
+    var reviewingReport by mutableStateOf(false)
+
     fun openReview() {
+        reviewingReport = false
         finalText = reportText()
+        screen = Screen.Review
+    }
+
+    fun eveningText() = ReportFormatter.report(date, visits) { accountNo(it) }
+
+    /** Opens the evening report for the chosen date, filling contact phone/email from saved contacts. */
+    fun openEveningReport() = task {
+        val saved = api.visitsFor(date.toString())
+        visits.clear()
+        visits.addAll(saved.map { v ->
+            val c = contactsFor(v.companyId).firstOrNull { it.name.equals(v.contactName, true) }
+            v.copy(
+                status = v.status.ifBlank { "Visited" },
+                contactPhone = v.contactPhone.ifBlank { c?.phone ?: "" },
+                contactEmail = v.contactEmail.ifBlank { c?.email ?: "" },
+            )
+        })
+        if (visits.isEmpty()) toast("No plan saved for this date yet")
+        else screen = Screen.Report
+    }
+
+    fun openReportReview() {
+        reviewingReport = true
+        finalText = eveningText()
         screen = Screen.Review
     }
 
     /** Saves the plan, then opens WhatsApp with the (edited) report ready to send. */
     fun saveAndShare() = task {
-        val text = finalText.ifBlank { reportText() }
+        val text = finalText.ifBlank { if (reviewingReport) eveningText() else reportText() }
         api.savePlan(date.toString(), visits.toList())
         val list = api.companies()
         companies.clear(); companies.addAll(list)
@@ -263,13 +291,18 @@ fun App(api: SupabaseApi) {
     }
 
     BackHandler(enabled = state.screen != Screen.Plan && state.screen != Screen.Login) {
-        state.screen = if (state.screen == Screen.Review) Screen.Details else Screen.Plan
+        state.screen = when {
+            state.screen == Screen.Review && state.reviewingReport -> Screen.Report
+            state.screen == Screen.Review -> Screen.Details
+            else -> Screen.Plan
+        }
     }
 
     when (state.screen) {
         Screen.Login -> LoginScreen(state)
         Screen.Details -> DetailsScreen(state)
         Screen.Review -> ReviewScreen(state)
+        Screen.Report -> ReportScreen(state)
         Screen.Plan, Screen.Companies, Screen.Contacts -> TabsShell(state)
     }
 }

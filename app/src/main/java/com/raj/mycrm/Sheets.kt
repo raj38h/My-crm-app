@@ -5,7 +5,7 @@ import java.time.format.DateTimeFormatter
 
 data class Profile(val empId: String = "", val ownerName: String = "", val quarter: String = "")
 
-data class VisitRow(val date: LocalDate, val companyId: String?, val companyName: String, val stage: String, val contact: String, val designation: String)
+data class VisitRow(val date: LocalDate, val companyId: String?, val companyName: String, val stage: String, val contact: String, val designation: String, val status: String = "", val feedback: String = "")
 
 /** Builds Raj's two report sheets from the app's data. */
 object Sheets {
@@ -13,7 +13,7 @@ object Sheets {
     private val dmyShort = DateTimeFormatter.ofPattern("dd-MM-yy")
 
     private fun visitsByCompany(visits: List<VisitRow>): Map<String, List<VisitRow>> =
-        visits.groupBy { it.companyId ?: ("name:" + it.companyName.lowercase()) }
+        visits.filter { it.status !in NOT_HELD }.groupBy { it.companyId ?: ("name:" + it.companyName.lowercase()) }
             .mapValues { (_, v) -> v.sortedBy { it.date }.distinctBy { it.date } }
 
     private fun keyOf(c: Company) = c.id
@@ -36,7 +36,7 @@ object Sheets {
                 val v = byCo[keyOf(c)] ?: emptyList()
                 fun d(n: Int) = v.getOrNull(n)?.date?.format(dmy) ?: ""
                 fun st(n: Int) = v.getOrNull(n)?.let { r ->
-                    listOf(r.stage, listOf(r.contact, r.designation).filter { it.isNotBlank() }.joinToString(", "))
+                    listOf(r.stage, listOf(r.contact, r.designation).filter { it.isNotBlank() }.joinToString(", "), r.feedback)
                         .filter { it.isNotBlank() }.joinToString(" - ")
                 } ?: ""
                 s.row(

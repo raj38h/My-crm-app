@@ -49,6 +49,13 @@ data class Visit(
     val contactName: String = "",
     val designation: String = "",
     val consultant: String = "",
+    // Evening report
+    val status: String = "",
+    val feedback: String = "",
+    val nextAction: String = "",
+    val nextDate: String = "",
+    val contactPhone: String = "",
+    val contactEmail: String = "",
 ) {
     fun toJson(planDate: String, seq: Int): JSONObject = JSONObject().apply {
         put("plan_date", planDate)
@@ -61,6 +68,12 @@ data class Visit(
         put("contact_name", contactName)
         put("designation", designation)
         put("consultant", consultant)
+        put("status", status)
+        put("feedback", feedback)
+        put("next_action", nextAction)
+        put("next_date", nextDate)
+        put("contact_phone", contactPhone)
+        put("contact_email", contactEmail)
     }
 
     companion object {
@@ -82,9 +95,20 @@ data class Visit(
             contactName = o.optString("contact_name"),
             designation = o.optString("designation"),
             consultant = o.optString("consultant"),
+            status = o.str("status"),
+            feedback = o.str("feedback"),
+            nextAction = o.str("next_action"),
+            nextDate = o.str("next_date"),
+            contactPhone = o.str("contact_phone"),
+            contactEmail = o.str("contact_email"),
         )
     }
 }
+
+val VISIT_STATUSES = listOf("Visited", "Not Visited", "Rescheduled", "Cancelled")
+
+/** Visits with these statuses did not happen, so they stay out of the sheets. */
+val NOT_HELD = setOf("Not Visited", "Rescheduled", "Cancelled")
 
 data class Contact(
     val id: String,
@@ -118,3 +142,6 @@ val VISIT_STAGES = listOf(
     "Installation / Service",
     "Relationship Visit",
 )
+
+/** Like optString, but a SQL null becomes "" instead of the text "null". */
+fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)

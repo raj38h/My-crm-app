@@ -42,6 +42,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -392,7 +394,17 @@ fun PlanScreen(state: AppState) {
                                 "${state.visits.size} selected",
                                 color = x.sun,
                                 style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.weight(1f),
                             )
+                            Row(
+                                Modifier.clip(pill).background(x.sun).clickable { state.openEveningReport() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.Assignment, null, tint = x.navy, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Day report", color = x.navy, style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
@@ -883,6 +895,163 @@ fun CompaniesScreen(state: AppState) {
     }
 }
 
+// ---------------- Daily report: what happened at each visit ----------------
+
+private val followFormat = DateTimeFormatter.ofPattern("dd-MM-yy")
+
+@Composable
+fun ReportScreen(state: AppState) {
+    val context = LocalContext.current
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            InnerBar("Today's Report", state.date.format(dayFormat), onBack = { state.screen = Screen.Plan })
+        },
+        bottomBar = {
+            Button(
+                onClick = { state.openReportReview() },
+                enabled = state.visits.isNotEmpty(),
+                shape = pill,
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp).height(56.dp),
+            ) {
+                Text("Review report", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
+            }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Busy(state)
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                itemsIndexed(state.visits, key = { _, v -> v.companyId ?: v.companyName }) { i, v ->
+                    ReportCard(
+                        index = i,
+                        visit = v,
+                        people = state.contactsFor(v.companyId),
+                        accountNo = state.accountNo(v.companyId),
+                        onChange = { if (i < state.visits.size) state.visits[i] = it },
+                        onPickDate = {
+                            val d = runCatching { LocalDate.parse(v.nextDate, followFormat) }.getOrNull()
+                                ?: state.date.plusDays(7)
+                            DatePickerDialog(context, { _, y, m, day ->
+                                if (i < state.visits.size) state.visits[i] = state.visits[i].copy(
+                                    nextDate = LocalDate.of(y, m + 1, day).format(followFormat)
+                                )
+                            }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportCard(
+    index: Int,
+    visit: Visit,
+    people: List<Contact>,
+    accountNo: String,
+    onChange: (Visit) -> Unit,
+    onPickDate: () -> Unit,
+) {
+    val x = LocalExtra.current
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, x.border),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                NumberBadge(index + 1)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(visit.companyName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val sub = listOf(
+                        accountNo.takeIf { it.isNotBlank() }?.let { "A/C $it" },
+                        visit.customerType,
+                        visit.visitStage.takeIf { it.isNotBlank() },
+                    ).filterNotNull().joinToString(" · ")
+                    if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.labelSmall, color = x.muted)
+                }
+            }
+            SectionLabel("Visit status")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VISIT_STATUSES.forEach { st ->
+                    FilterChip(
+                        selected = visit.status == st,
+                        onClick = { onChange(visit.copy(status = st)) },
+                        label = { Text(st) },
+                        shape = pill,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = if (st == "Visited") MaterialTheme.colorScheme.primary else x.sunset,
+                            selectedLabelColor = Color.White,
+                        ),
+                    )
+                }
+            }
+            SectionLabel("Contact details")
+            if (people.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                people.forEach { p ->
+                    FilterChip(
+                        selected = visit.contactName.equals(p.name, ignoreCase = true),
+                        onClick = {
+                            onChange(visit.copy(
+                                contactName = p.name,
+                                designation = p.designation.ifBlank { visit.designation },
+                                contactPhone = p.phone.ifBlank { visit.contactPhone },
+                                contactEmail = p.email.ifBlank { visit.contactEmail },
+                            ))
+                        },
+                        label = { Text(p.name) },
+                        leadingIcon = { Icon(Icons.Filled.Person, null, Modifier.size(16.dp)) },
+                        shape = pill,
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = x.primarySoft),
+                    )
+                }
+            }
+            AppField(visit.contactName, { onChange(visit.copy(contactName = it)) }, "Contact person name", leading = Icons.Filled.Person)
+            AppField(visit.designation, { onChange(visit.copy(designation = it)) }, "Designation")
+            AppField(
+                visit.contactPhone, { onChange(visit.copy(contactPhone = it)) }, "Contact no",
+                leading = Icons.Filled.Call, keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            )
+            AppField(
+                visit.contactEmail, { onChange(visit.copy(contactEmail = it)) }, "Email ID",
+                leading = Icons.Filled.Email, keyboard = KeyboardOptions(keyboardType = KeyboardType.Email),
+            )
+            AppField(visit.consultant, { onChange(visit.copy(consultant = it)) }, "Consultant / project name")
+            SectionLabel("Feedback")
+            AppField(
+                visit.feedback, { onChange(visit.copy(feedback = it)) }, "What was discussed",
+                modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp),
+                keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                singleLine = false,
+            )
+            AppField(
+                visit.nextAction, { onChange(visit.copy(nextAction = it)) }, "Next action",
+                keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+            OutlinedButton(
+                onClick = onPickDate,
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(1.dp, x.border),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                Icon(Icons.Filled.CalendarMonth, null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (visit.nextDate.isBlank()) "Set next follow-up date" else "Follow up on ${visit.nextDate}")
+            }
+        }
+    }
+}
+
 // ---------------- Review: edit the final message and send ----------------
 
 @Composable
@@ -891,8 +1060,14 @@ fun ReviewScreen(state: AppState) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            InnerBar("Final plan", "Edit anything, then send", onBack = { state.screen = Screen.Details }) {
-                IconButton(onClick = { state.finalText = state.reportText() }) { Icon(Icons.Filled.Refresh, "Reset to generated text") }
+            InnerBar(
+                if (state.reviewingReport) "Final report" else "Final plan",
+                "Edit anything, then send",
+                onBack = { state.screen = if (state.reviewingReport) Screen.Report else Screen.Details },
+            ) {
+                IconButton(onClick = {
+                    state.finalText = if (state.reviewingReport) state.eveningText() else state.reportText()
+                }) { Icon(Icons.Filled.Refresh, "Reset to generated text") }
                 IconButton(onClick = { state.copy(state.finalText) }) { Icon(Icons.Filled.ContentCopy, "Copy") }
             }
         },

@@ -129,7 +129,7 @@ class SupabaseApi(context: Context) {
     }
 
     suspend fun allVisits(): List<VisitRow> {
-        val res = request("GET", "/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation&order=plan_date.asc,seq.asc")
+        val res = request("GET", "/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback&order=plan_date.asc,seq.asc")
         val arr = JSONArray(res)
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
@@ -137,6 +137,7 @@ class SupabaseApi(context: Context) {
                 java.time.LocalDate.parse(o.getString("plan_date")),
                 if (o.isNull("company_id")) null else o.getString("company_id"),
                 o.optString("company_name"), o.optString("visit_stage"), o.optString("contact_name"), o.optString("designation"),
+                o.str("status"), o.str("feedback"),
             )
         }
     }
