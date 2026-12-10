@@ -96,8 +96,8 @@ The CRM is Vtiger NG. In the new UI, Leads are called "Raw Data" (`module=inquir
   - Type of Raw Data CUSTOMER, Key Account ticked
   - **Contact Created? = No**
 - Use "View Full Form", because the quick form lacks CIN and the other fields.
-- Training mode: Claude fills the form and the rep clicks Save, until they switch it to auto.
-- Account IDs: take them from the rep's own sheet, not from CRM lookups, unless they approve.
+- Auto mode (the rep's decision): Claude saves Raw Data itself. Only for real companies and contacts the rep added from visits, never test entries. Check for an existing record first. If a required field is missing, skip it and flag it; never save an incomplete record.
+- Account IDs: fill from the CRM only when the organization is a certain match; list unsure ones for the rep.
 
 ## Conventions
 
