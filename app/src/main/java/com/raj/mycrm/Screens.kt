@@ -4,6 +4,10 @@ package com.raj.mycrm
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,20 +24,26 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
@@ -41,28 +51,30 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +82,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -79,33 +95,159 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val dayFormat = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH)
+private val dayFormat = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+
+private val pill = RoundedCornerShape(50)
+
+// ---------------- Shared pieces ----------------
 
 @Composable
-private fun Bar(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
-    TopAppBar(
-        title = { Text(title) },
-        navigationIcon = {
-            if (onBack != null) IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-            }
-        },
-        actions = { actions() },
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            titleContentColor = MaterialTheme.colorScheme.onPrimary,
-            navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
-            actionIconContentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
+private fun Busy(state: AppState) {
+    if (state.busy) LinearProgressIndicator(
+        Modifier.fillMaxWidth().height(3.dp),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = Color.Transparent,
     )
 }
 
 @Composable
-private fun Busy(state: AppState) {
-    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+private fun heroBrush(): Brush {
+    val x = LocalExtra.current
+    return Brush.linearGradient(listOf(x.heroStart, x.heroEnd))
+}
+
+@Composable
+private fun HeroIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp)) }
+}
+
+/** Plain top bar for inner screens: back button, title and an optional subtitle. */
+@Composable
+private fun InnerBar(title: String, subtitle: String? = null, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = LocalExtra.current.muted)
+        }
+        actions()
+    }
+}
+
+@Composable
+private fun AppField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    leading: ImageVector? = null,
+    keyboard: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+    password: Boolean = false,
+    singleLine: Boolean = true,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        leadingIcon = leading?.let { { Icon(it, null) } },
+        singleLine = singleLine,
+        keyboardOptions = keyboard,
+        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        shape = MaterialTheme.shapes.small,
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedBorderColor = LocalExtra.current.border,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+        ),
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun NumberBadge(n: Int, size: Int = 34) {
+    Box(
+        Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(n.toString().padStart(2, '0'), color = Color.White, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun Initials(name: String) {
+    val x = LocalExtra.current
+    val letters = name.split(" ", ".", "-").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
+    Box(
+        Modifier.size(34.dp).clip(CircleShape).background(x.sand),
+        contentAlignment = Alignment.Center,
+    ) { Text(letters.ifBlank { "?" }, style = MaterialTheme.typography.labelLarge, color = x.navy) }
+}
+
+@Composable
+private fun TypeTag(type: String) {
+    val x = LocalExtra.current
+    val isNew = type == "New"
+    Text(
+        type,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (isNew) x.sunset else x.success,
+        modifier = Modifier
+            .clip(pill)
+            .background(if (isNew) x.sunset.copy(alpha = 0.12f) else x.successSoft)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun UpdateBanner(state: AppState) {
+    val info = state.update ?: return
+    val x = LocalExtra.current
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = x.sun.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, x.sun.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.SystemUpdate, null, tint = x.sunset)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("New version available", style = MaterialTheme.typography.titleSmall)
+                    Text("Build ${info.build} · you have ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.bodySmall, color = x.muted)
+                }
+                Button(
+                    onClick = { state.installUpdate() },
+                    enabled = state.updateProgress == null,
+                    shape = pill,
+                    colors = ButtonDefaults.buttonColors(containerColor = x.sunset),
+                ) { Text("Update") }
+            }
+            state.updateProgress?.let {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth(), color = x.sunset)
+            }
+        }
+    }
+}
+
+private fun greeting(): String {
+    val h = LocalTime.now().hour
+    return when {
+        h < 12 -> "Good morning"
+        h < 17 -> "Good afternoon"
+        else -> "Good evening"
+    }
 }
 
 // ---------------- Login ----------------
@@ -114,24 +256,29 @@ private fun Busy(state: AppState) {
 fun LoginScreen(state: AppState) {
     var email by remember { mutableStateOf(state.api.email ?: "") }
     var password by remember { mutableStateOf("") }
-    Scaffold(topBar = { Bar("Visit Plan") }) { pad ->
-        Column(
-            Modifier.padding(pad).padding(24.dp).fillMaxSize().imePadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                .background(heroBrush())
+                .statusBarsPadding()
+                .padding(start = 24.dp, end = 24.dp, top = 48.dp, bottom = 40.dp),
         ) {
-            Busy(state)
-            Text("Sign in to your visit plan", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(
-                email, { email = it.trim() }, label = { Text("Email") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                password, { password = it }, label = { Text("Password") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column {
+                Text("Visit Plan", style = MaterialTheme.typography.displaySmall, color = Color.White)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Plan today's customer visits and send the report in one tap.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White.copy(alpha = 0.85f),
+                )
+            }
+        }
+        Busy(state)
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Sign in", style = MaterialTheme.typography.headlineSmall)
+            AppField(email, { email = it.trim() }, "Email", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+            AppField(password, { password = it }, "Password", keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), password = true)
             Button(
                 onClick = {
                     state.task {
@@ -140,9 +287,10 @@ fun LoginScreen(state: AppState) {
                     }
                 },
                 enabled = !state.busy && email.isNotBlank() && password.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
+                shape = pill,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { Text("Sign in") }
-            OutlinedButton(
+            TextButton(
                 onClick = {
                     state.task {
                         if (state.api.signUp(email, password)) state.screen = Screen.Plan
@@ -151,8 +299,9 @@ fun LoginScreen(state: AppState) {
                 },
                 enabled = !state.busy && email.isNotBlank() && password.length >= 6,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Create account (first time only)") }
+            ) { Text("First time? Create account") }
         }
+        UpdateBanner(state)
     }
 }
 
@@ -161,62 +310,102 @@ fun LoginScreen(state: AppState) {
 @Composable
 fun PlanScreen(state: AppState) {
     val context = LocalContext.current
+    val x = LocalExtra.current
     var query by remember { mutableStateOf("") }
     val filtered = state.companies.filter { it.name.contains(query.trim(), ignoreCase = true) }
     val exact = state.companies.any { it.name.equals(query.trim(), ignoreCase = true) }
 
     Scaffold(
-        topBar = {
-            Bar("Today's Plan") {
-                IconButton(onClick = { state.screen = Screen.Companies }) {
-                    Icon(Icons.Filled.Business, "Companies")
-                }
-                IconButton(onClick = { state.api.signOut(); state.screen = Screen.Login }) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, "Sign out")
-                }
-            }
-        },
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("${state.visits.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Button(onClick = { state.screen = Screen.Details }, enabled = state.visits.isNotEmpty()) {
-                    Text("Next: visit details")
+            AnimatedVisibility(state.visits.isNotEmpty()) {
+                Button(
+                    onClick = { state.screen = Screen.Details },
+                    shape = pill,
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(56.dp),
+                ) {
+                    Text("Continue with ${state.visits.size} visit${if (state.visits.size == 1) "" else "s"}", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
                 }
             }
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            Busy(state)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(state.date.format(dayFormat), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = {
-                    val d = state.date
-                    DatePickerDialog(context, { _, y, m, day ->
-                        state.changeDate(LocalDate.of(y, m + 1, day))
-                    }, d.year, d.monthValue - 1, d.dayOfMonth).show()
-                }) {
-                    Icon(Icons.Filled.CalendarMonth, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Change")
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = pad.calculateBottomPadding() + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                        .background(heroBrush())
+                        .statusBarsPadding()
+                        .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                ) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                greeting(),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.weight(1f),
+                            )
+                            HeroIcon(Icons.Filled.Business, "Companies") { state.screen = Screen.Companies }
+                            Spacer(Modifier.width(8.dp))
+                            HeroIcon(Icons.AutoMirrored.Filled.Logout, "Sign out") {
+                                state.api.signOut(); state.screen = Screen.Login
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("Today's Plan", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                        Spacer(Modifier.height(14.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.clip(pill).background(Color.White.copy(alpha = 0.16f)).clickable {
+                                    val d = state.date
+                                    DatePickerDialog(context, { _, y, m, day ->
+                                        state.changeDate(LocalDate.of(y, m + 1, day))
+                                    }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+                                }.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.CalendarMonth, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(state.date.format(dayFormat), color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "${state.visits.size} selected",
+                                color = x.sun,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
                 }
+                Busy(state)
             }
-            OutlinedTextField(
-                query, { query = it },
-                placeholder = { Text("Search companies") },
-                leadingIcon = { Icon(Icons.Filled.Search, null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            )
-            if (query.isNotBlank() && !exact) {
+            item { UpdateBanner(state) }
+            item {
+                OutlinedTextField(
+                    query, { query = it },
+                    placeholder = { Text("Search companies") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") }
+                    },
+                    singleLine = true,
+                    shape = pill,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedBorderColor = x.border,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            if (query.isNotBlank() && !exact) item {
                 TextButton(
                     onClick = {
                         val name = query.trim()
@@ -228,39 +417,58 @@ fun PlanScreen(state: AppState) {
                             query = ""
                         }
                     },
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp),
                 ) {
                     Icon(Icons.Filled.Add, null)
+                    Spacer(Modifier.width(6.dp))
                     Text("Add new company \"${query.trim()}\"")
                 }
             }
-            if (state.companies.isEmpty() && !state.busy) {
-                Text(
-                    "No companies yet. Tap the building icon at the top to add or paste your list.",
-                    Modifier.padding(24.dp),
-                )
+            if (state.companies.isEmpty() && !state.busy) item {
+                EmptyState("No companies yet", "Tap the building icon above to add companies or paste your whole list.")
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(filtered, key = { it.id }) { c ->
-                    val idx = state.visits.indexOfFirst { it.companyId == c.id }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { state.toggle(c) }.padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(checked = idx >= 0, onCheckedChange = { state.toggle(c) })
-                        Column(Modifier.weight(1f)) {
-                            Text(c.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val sub = listOf(c.customerType, c.contactName).filter { it.isNotBlank() }.joinToString(" · ")
-                            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (idx >= 0) Text(
-                            (idx + 1).toString().padStart(2, '0'),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
+            items(filtered, key = { it.id }) { c ->
+                CompanyPickRow(c, state.visits.indexOfFirst { it.companyId == c.id }) { state.toggle(c) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(title: String, body: String) {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = LocalExtra.current.muted)
+    }
+}
+
+@Composable
+private fun CompanyPickRow(c: Company, idx: Int, onClick: () -> Unit) {
+    val x = LocalExtra.current
+    val selected = idx >= 0
+    val bg by animateColorAsState(if (selected) x.primarySoft else MaterialTheme.colorScheme.surface, label = "bg")
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = bg,
+        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else x.border),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (selected) NumberBadge(idx + 1) else Initials(c.name)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(c.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TypeTag(c.customerType)
+                    if (c.contactName.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(c.contactName, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1)
                     }
                 }
             }
+            if (selected) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -273,35 +481,33 @@ fun DetailsScreen(state: AppState) {
     var preview by remember { mutableStateOf(false) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Bar("Visit details", onBack = { state.screen = Screen.Plan }) {
+            InnerBar("Visit details", state.date.format(dayFormat), onBack = { state.screen = Screen.Plan }) {
+                IconButton(onClick = { preview = true }) { Icon(Icons.Filled.Visibility, "Preview") }
                 IconButton(onClick = { state.copy() }) { Icon(Icons.Filled.ContentCopy, "Copy report") }
             }
         },
         bottomBar = {
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Button(
+                onClick = { state.saveAndShare() },
+                enabled = !state.busy && state.visits.isNotEmpty(),
+                shape = pill,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1FA855)),
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp).height(56.dp),
             ) {
-                OutlinedButton(onClick = { preview = true }, modifier = Modifier.weight(1f)) { Text("Preview") }
-                Button(
-                    onClick = { state.saveAndShare() },
-                    enabled = !state.busy && state.visits.isNotEmpty(),
-                    modifier = Modifier.weight(1.4f),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Send on WhatsApp")
-                }
+                Icon(Icons.AutoMirrored.Filled.Send, null)
+                Spacer(Modifier.width(10.dp))
+                Text("Save & send on WhatsApp", style = MaterialTheme.typography.titleMedium)
             }
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
+        Column(Modifier.padding(pad).fillMaxSize()) {
             Busy(state)
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 itemsIndexed(state.visits, key = { _, v -> v.companyId ?: v.companyName }) { i, v ->
                     VisitCard(
@@ -315,7 +521,7 @@ fun DetailsScreen(state: AppState) {
                             TimePickerDialog(context, { _, h, m ->
                                 val hour12 = if (h % 12 == 0) 12 else h % 12
                                 val ampm = if (h < 12) "AM" else "PM"
-                                state.visits[i] = state.visits[i].copy(
+                                if (i < state.visits.size) state.visits[i] = state.visits[i].copy(
                                     meetingTime = "%d:%02d %s".format(hour12, m, ampm)
                                 )
                             }, 11, 0, false).show()
@@ -333,7 +539,11 @@ fun DetailsScreen(state: AppState) {
             dismissButton = { TextButton(onClick = { state.copy() }) { Text("Copy") } },
             title = { Text("Report preview") },
             text = {
-                Box(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                Box(
+                    Modifier.heightIn(max = 480.dp).clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .verticalScroll(rememberScrollState()).padding(12.dp)
+                ) {
                     Text(state.reportText(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 }
             },
@@ -351,97 +561,145 @@ private fun VisitCard(
     onRemove: () -> Unit,
     onPickTime: () -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val x = LocalExtra.current
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, x.border),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                NumberBadge(index + 1)
+                Spacer(Modifier.width(12.dp))
                 Text(
-                    "${(index + 1).toString().padStart(2, '0')}. ${visit.companyName}",
+                    visit.companyName,
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(onClick = { onMove(-1) }, enabled = index > 0) { Icon(Icons.Filled.KeyboardArrowUp, "Move up") }
                 IconButton(onClick = { onMove(1) }, enabled = index < count - 1) { Icon(Icons.Filled.KeyboardArrowDown, "Move down") }
                 IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, "Remove") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Customer:")
+            SectionLabel("Type of customer")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("New", "Existing").forEach { t ->
-                    FilterChip(selected = visit.customerType == t, onClick = { onChange(visit.copy(customerType = t)) }, label = { Text(t) })
+                    FilterChip(
+                        selected = visit.customerType == t,
+                        onClick = { onChange(visit.copy(customerType = t)) },
+                        label = { Text(t) },
+                        shape = pill,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White,
+                        ),
+                    )
                 }
             }
-            OutlinedTextField(
-                visit.visitStage, { onChange(visit.copy(visitStage = it)) },
-                label = { Text("Type of Visit/Stage") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            )
+            SectionLabel("Type of visit / stage")
+            AppField(visit.visitStage, { onChange(visit.copy(visitStage = it)) }, "Visit / stage")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VISIT_STAGES.forEach { s ->
-                    SuggestionChip(onClick = { onChange(visit.copy(visitStage = s)) }, label = { Text(s) })
+                    SuggestionChip(
+                        onClick = { onChange(visit.copy(visitStage = s)) },
+                        label = { Text(s, style = MaterialTheme.typography.labelMedium) },
+                        shape = pill,
+                        border = BorderStroke(1.dp, if (visit.visitStage == s) MaterialTheme.colorScheme.primary else x.border),
+                    )
                 }
             }
-            OutlinedButton(onClick = onPickTime, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onPickTime,
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(1.dp, x.border),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
                 Icon(Icons.Filled.Schedule, null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (visit.meetingTime.isBlank()) "Set meeting time" else "Meeting time: ${visit.meetingTime}")
+                Text(if (visit.meetingTime.isBlank()) "Set meeting time" else "Meeting at ${visit.meetingTime}")
             }
-            OutlinedTextField(
-                visit.contactName, { onChange(visit.copy(contactName = it)) },
-                label = { Text("Contact Person Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            )
-            OutlinedTextField(
-                visit.designation, { onChange(visit.copy(designation = it)) },
-                label = { Text("Designation") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            )
-            OutlinedTextField(
-                visit.consultant, { onChange(visit.copy(consultant = it)) },
-                label = { Text("Consultant/Project Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            )
+            AppField(visit.contactName, { onChange(visit.copy(contactName = it)) }, "Contact person name", leading = Icons.Filled.Person)
+            AppField(visit.designation, { onChange(visit.copy(designation = it)) }, "Designation")
+            AppField(visit.consultant, { onChange(visit.copy(consultant = it)) }, "Consultant / project name")
         }
     }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = LocalExtra.current.muted)
 }
 
 // ---------------- Companies: manage the list ----------------
 
 @Composable
 fun CompaniesScreen(state: AppState) {
+    val x = LocalExtra.current
     var editing by remember { mutableStateOf<Company?>(null) }
     var isNew by remember { mutableStateOf(false) }
     var pasting by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Company?>(null) }
+    var query by remember { mutableStateOf("") }
+    val filtered = state.companies.filter { it.name.contains(query.trim(), ignoreCase = true) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Bar("Companies (${state.companies.size})", onBack = { state.screen = Screen.Plan }) {
+            InnerBar("Companies", "${state.companies.size} saved", onBack = { state.screen = Screen.Plan }) {
                 IconButton(onClick = { pasting = true }) { Icon(Icons.Filled.ContentPaste, "Paste list") }
             }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { isNew = true; editing = Company("", "") }) {
-                Icon(Icons.Filled.Add, "Add company")
-            }
+            FloatingActionButton(
+                onClick = { isNew = true; editing = Company("", "") },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                shape = CircleShape,
+            ) { Icon(Icons.Filled.Add, "Add company") }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             Busy(state)
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                items(state.companies, key = { it.id }) { c ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            AppField(
+                query, { query = it }, "Search", leading = Icons.Filled.Search,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.companies.isEmpty() && !state.busy) item {
+                    EmptyState("No companies yet", "Tap + to add one, or the paste icon to add many at once.")
+                }
+                items(filtered, key = { it.id }) { c ->
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, x.border),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(c.name, style = MaterialTheme.typography.bodyLarge)
-                            val sub = listOf(c.customerType, c.contactName, c.designation).filter { it.isNotBlank() }.joinToString(" · ")
-                            Text(sub, style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Initials(c.name)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(c.name, style = MaterialTheme.typography.titleSmall)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TypeTag(c.customerType)
+                                    val sub = listOf(c.contactName, c.designation).filter { it.isNotBlank() }.joinToString(" · ")
+                                    if (sub.isNotBlank()) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(sub, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1)
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { isNew = false; editing = c }) { Icon(Icons.Filled.Edit, "Edit") }
+                            IconButton(onClick = { deleting = c }) { Icon(Icons.Filled.Delete, "Delete") }
                         }
-                        IconButton(onClick = { isNew = false; editing = c }) { Icon(Icons.Filled.Edit, "Edit") }
-                        IconButton(onClick = { deleting = c }) { Icon(Icons.Filled.Delete, "Delete") }
                     }
-                    HorizontalDivider()
                 }
             }
         }
@@ -453,16 +711,16 @@ fun CompaniesScreen(state: AppState) {
             onDismissRequest = { editing = null },
             title = { Text(if (isNew) "Add company" else "Edit company") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(c.name, { c = c.copy(name = it) }, label = { Text("Company name") }, singleLine = true)
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppField(c.name, { c = c.copy(name = it) }, "Company name")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("New", "Existing").forEach { t ->
-                            FilterChip(selected = c.customerType == t, onClick = { c = c.copy(customerType = t) }, label = { Text(t) })
+                            FilterChip(selected = c.customerType == t, onClick = { c = c.copy(customerType = t) }, label = { Text(t) }, shape = pill)
                         }
                     }
-                    OutlinedTextField(c.contactName, { c = c.copy(contactName = it) }, label = { Text("Contact person") }, singleLine = true)
-                    OutlinedTextField(c.designation, { c = c.copy(designation = it) }, label = { Text("Designation") }, singleLine = true)
-                    OutlinedTextField(c.consultant, { c = c.copy(consultant = it) }, label = { Text("Consultant/Project") }, singleLine = true)
+                    AppField(c.contactName, { c = c.copy(contactName = it) }, "Contact person")
+                    AppField(c.designation, { c = c.copy(designation = it) }, "Designation")
+                    AppField(c.consultant, { c = c.copy(consultant = it) }, "Consultant / project")
                 }
             },
             confirmButton = {
@@ -496,7 +754,7 @@ fun CompaniesScreen(state: AppState) {
                         state.api.deleteCompany(c.id)
                         state.companies.removeAll { it.id == c.id }
                     }
-                }) { Text("Delete") }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
@@ -509,9 +767,13 @@ fun CompaniesScreen(state: AppState) {
             title = { Text("Paste company list") },
             text = {
                 Column {
-                    Text("One company per line. Names you already have are skipped.", style = MaterialTheme.typography.bodySmall)
+                    Text("One company per line. Names you already have are skipped.", style = MaterialTheme.typography.bodySmall, color = x.muted)
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp))
+                    AppField(
+                        text, { text = it }, "Companies",
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
+                        singleLine = false,
+                    )
                 }
             },
             confirmButton = {

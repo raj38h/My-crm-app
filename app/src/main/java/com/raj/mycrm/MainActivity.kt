@@ -13,7 +13,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -37,6 +35,29 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
     var date by mutableStateOf(LocalDate.now())
     val companies = mutableStateListOf<Company>()
     val visits = mutableStateListOf<Visit>() // selected visits, in report order
+
+    var update by mutableStateOf<UpdateInfo?>(null)
+    var updateProgress by mutableStateOf<Float?>(null)
+
+    fun checkUpdate() {
+        scope.launch { update = Updater.check() }
+    }
+
+    fun installUpdate() {
+        val info = update ?: return
+        if (updateProgress != null) return
+        scope.launch {
+            updateProgress = 0f
+            try {
+                val file = Updater.download(context, info) { updateProgress = it }
+                Updater.install(context, file)
+            } catch (e: Exception) {
+                toast("Update failed: ${e.message ?: "no connection"}")
+            } finally {
+                updateProgress = null
+            }
+        }
+    }
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
 
@@ -130,14 +151,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val api = SupabaseApi(applicationContext)
         setContent {
-            MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Color(0xFF075E54),
-                    secondary = Color(0xFF128C7E),
-                    tertiary = Color(0xFF25D366),
-                )
-            ) {
-                Surface { App(api) }
+            VisitPlanTheme {
+                Surface(color = MaterialTheme.colorScheme.background) { App(api) }
             }
         }
     }
@@ -148,6 +163,7 @@ fun App(api: SupabaseApi) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val state = remember { AppState(api, scope, context.applicationContext) }
+    LaunchedEffect(Unit) { state.checkUpdate() }
     val signedIn = state.screen != Screen.Login
     LaunchedEffect(signedIn) {
         if (signedIn) state.loadAll()
