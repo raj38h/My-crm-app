@@ -1,0 +1,82 @@
+package com.raj.mycrm
+
+import org.json.JSONObject
+
+data class Company(
+    val id: String,
+    val name: String,
+    val customerType: String = "Existing",
+    val contactName: String = "",
+    val designation: String = "",
+    val consultant: String = "",
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = Company(
+            id = o.getString("id"),
+            name = o.optString("name"),
+            customerType = o.optString("customer_type", "Existing"),
+            contactName = o.optString("contact_name"),
+            designation = o.optString("designation"),
+            consultant = o.optString("consultant"),
+        )
+    }
+}
+
+data class Visit(
+    val companyId: String?,
+    val companyName: String,
+    val customerType: String = "Existing",
+    val visitStage: String = "",
+    val meetingTime: String = "",
+    val contactName: String = "",
+    val designation: String = "",
+    val consultant: String = "",
+) {
+    fun toJson(planDate: String, seq: Int): JSONObject = JSONObject().apply {
+        put("plan_date", planDate)
+        put("seq", seq)
+        put("company_id", companyId ?: JSONObject.NULL)
+        put("company_name", companyName)
+        put("customer_type", customerType)
+        put("visit_stage", visitStage)
+        put("meeting_time", meetingTime)
+        put("contact_name", contactName)
+        put("designation", designation)
+        put("consultant", consultant)
+    }
+
+    companion object {
+        fun fromCompany(c: Company) = Visit(
+            companyId = c.id,
+            companyName = c.name,
+            customerType = c.customerType,
+            contactName = c.contactName,
+            designation = c.designation,
+            consultant = c.consultant,
+        )
+
+        fun fromJson(o: JSONObject) = Visit(
+            companyId = if (o.isNull("company_id")) null else o.getString("company_id"),
+            companyName = o.optString("company_name"),
+            customerType = o.optString("customer_type", "Existing"),
+            visitStage = o.optString("visit_stage"),
+            meetingTime = o.optString("meeting_time"),
+            contactName = o.optString("contact_name"),
+            designation = o.optString("designation"),
+            consultant = o.optString("consultant"),
+        )
+    }
+}
+
+val VISIT_STAGES = listOf(
+    "Introduction",
+    "Requirement Discussion",
+    "Demo",
+    "Proposal / Quotation",
+    "Follow-up",
+    "Negotiation",
+    "Order Closing",
+    "Payment Follow-up",
+    "Installation / Service",
+    "Relationship Visit",
+)

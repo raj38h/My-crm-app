@@ -1,0 +1,166 @@
+package com.raj.mycrm
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+enum class Screen { Login, Plan, Details, Companies }
+
+/** All app state in one place, so the screens stay simple. */
+class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private val context: Context) {
+    var screen by mutableStateOf(if (api.isSignedIn) Screen.Plan else Screen.Login)
+    var busy by mutableStateOf(false)
+    var date by mutableStateOf(LocalDate.now())
+    val companies = mutableStateListOf<Company>()
+    val visits = mutableStateListOf<Visit>() // selected visits, in report order
+
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+
+    fun task(block: suspend () -> Unit) {
+        scope.launch {
+            busy = true
+            try {
+                block()
+            } catch (e: ApiException) {
+                toast(e.message ?: "Something went wrong")
+                if (!api.isSignedIn) screen = Screen.Login
+            } catch (e: Exception) {
+                toast("No connection? ${e.message ?: ""}")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun loadAll() = task {
+        val list = api.companies()
+        companies.clear(); companies.addAll(list)
+        val saved = api.visitsFor(date.toString())
+        visits.clear(); visits.addAll(saved)
+    }
+
+    fun reloadCompanies() = task {
+        val list = api.companies()
+        companies.clear(); companies.addAll(list)
+    }
+
+    fun changeDate(d: LocalDate) {
+        date = d
+        task {
+            val saved = api.visitsFor(d.toString())
+            visits.clear(); visits.addAll(saved)
+        }
+    }
+
+    fun isSelected(c: Company) = visits.any { it.companyId == c.id }
+
+    fun toggle(c: Company) {
+        val i = visits.indexOfFirst { it.companyId == c.id }
+        if (i >= 0) visits.removeAt(i) else visits.add(Visit.fromCompany(c))
+    }
+
+    fun move(i: Int, delta: Int) {
+        val j = i + delta
+        if (j < 0 || j >= visits.size) return
+        val v = visits.removeAt(i)
+        visits.add(j, v)
+    }
+
+    fun reportText() = ReportFormatter.format(date, visits)
+
+    /** Saves the plan, then opens WhatsApp with the report ready to send. */
+    fun saveAndShare() = task {
+        val text = reportText()
+        api.savePlan(date.toString(), visits.toList())
+        val list = api.companies()
+        companies.clear(); companies.addAll(list)
+        shareToWhatsApp(text)
+    }
+
+    fun copy() {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Today's Plan", reportText()))
+        toast("Report copied")
+    }
+
+    private fun shareToWhatsApp(text: String) {
+        val base = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            try {
+                context.startActivity(Intent(base).setPackage(pkg))
+                return
+            } catch (_: ActivityNotFoundException) {
+            }
+        }
+        context.startActivity(Intent.createChooser(base, "Send plan").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val api = SupabaseApi(applicationContext)
+        setContent {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = Color(0xFF075E54),
+                    secondary = Color(0xFF128C7E),
+                    tertiary = Color(0xFF25D366),
+                )
+            ) {
+                Surface { App(api) }
+            }
+        }
+    }
+}
+
+@Composable
+fun App(api: SupabaseApi) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val state = remember { AppState(api, scope, context.applicationContext) }
+    val signedIn = state.screen != Screen.Login
+    LaunchedEffect(signedIn) {
+        if (signedIn) state.loadAll()
+    }
+
+    BackHandler(enabled = state.screen == Screen.Details || state.screen == Screen.Companies) {
+        state.screen = Screen.Plan
+    }
+
+    when (state.screen) {
+        Screen.Login -> LoginScreen(state)
+        Screen.Plan -> PlanScreen(state)
+        Screen.Details -> DetailsScreen(state)
+        Screen.Companies -> CompaniesScreen(state)
+    }
+}

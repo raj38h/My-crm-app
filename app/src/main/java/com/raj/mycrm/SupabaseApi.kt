@@ -1,0 +1,186 @@
+package com.raj.mycrm
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class ApiException(message: String) : Exception(message)
+
+/**
+ * Small Supabase client over plain HTTP (Auth + PostgREST).
+ * Keeps the session in SharedPreferences and refreshes it when it expires.
+ */
+class SupabaseApi(context: Context) {
+    private val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+    private val apiKey = BuildConfig.SUPABASE_KEY
+    private val prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE)
+
+    val isSignedIn: Boolean get() = prefs.getString("refresh_token", null) != null
+    val email: String? get() = prefs.getString("email", null)
+
+    // ---------- Auth ----------
+
+    suspend fun signIn(email: String, password: String) {
+        val body = JSONObject().put("email", email).put("password", password)
+        val res = request("POST", "/auth/v1/token?grant_type=password", body.toString(), auth = false)
+        saveSession(JSONObject(res))
+    }
+
+    /** Returns true when signed in straight away, false when Supabase wants the email confirmed first. */
+    suspend fun signUp(email: String, password: String): Boolean {
+        val body = JSONObject().put("email", email).put("password", password)
+        val res = JSONObject(request("POST", "/auth/v1/signup", body.toString(), auth = false))
+        return if (res.has("access_token")) {
+            saveSession(res); true
+        } else false
+    }
+
+    fun signOut() = prefs.edit().clear().apply()
+
+    private fun saveSession(o: JSONObject) {
+        val expiresIn = o.optLong("expires_in", 3600)
+        prefs.edit()
+            .putString("access_token", o.getString("access_token"))
+            .putString("refresh_token", o.getString("refresh_token"))
+            .putLong("expires_at", System.currentTimeMillis() / 1000 + expiresIn - 60)
+            .putString("email", o.optJSONObject("user")?.optString("email") ?: email)
+            .apply()
+    }
+
+    private fun refreshIfNeeded() {
+        val expiresAt = prefs.getLong("expires_at", 0)
+        if (System.currentTimeMillis() / 1000 < expiresAt) return
+        val refresh = prefs.getString("refresh_token", null) ?: throw ApiException("Please sign in again")
+        val body = JSONObject().put("refresh_token", refresh)
+        val res = rawRequest("POST", "/auth/v1/token?grant_type=refresh_token", body.toString(), null, emptyMap())
+        saveSession(JSONObject(res))
+    }
+
+    // ---------- Data ----------
+
+    suspend fun companies(): List<Company> {
+        val res = request("GET", "/rest/v1/companies?select=*&order=name.asc")
+        val arr = JSONArray(res)
+        return (0 until arr.length()).map { Company.fromJson(arr.getJSONObject(it)) }
+    }
+
+    suspend fun saveCompany(c: Company, isNew: Boolean) {
+        val o = JSONObject()
+            .put("name", c.name.trim())
+            .put("customer_type", c.customerType)
+            .put("contact_name", c.contactName.trim())
+            .put("designation", c.designation.trim())
+            .put("consultant", c.consultant.trim())
+        if (isNew) request("POST", "/rest/v1/companies", o.toString())
+        else request("PATCH", "/rest/v1/companies?id=eq.${c.id}", o.toString())
+    }
+
+    suspend fun deleteCompany(id: String) {
+        request("DELETE", "/rest/v1/companies?id=eq.$id")
+    }
+
+    /** Adds many company names at once; names that already exist are skipped. */
+    suspend fun importCompanies(names: List<String>) {
+        if (names.isEmpty()) return
+        val arr = JSONArray()
+        names.forEach { arr.put(JSONObject().put("name", it)) }
+        request(
+            "POST", "/rest/v1/companies?on_conflict=user_id,name", arr.toString(),
+            extraHeaders = mapOf("Prefer" to "resolution=ignore-duplicates,return=minimal"),
+        )
+    }
+
+    suspend fun visitsFor(date: String): List<Visit> {
+        val res = request("GET", "/rest/v1/visits?select=*&plan_date=eq.$date&order=seq.asc")
+        val arr = JSONArray(res)
+        return (0 until arr.length()).map { Visit.fromJson(arr.getJSONObject(it)) }
+    }
+
+    /** Replaces the day's plan with these visits and remembers contacts on each company. */
+    suspend fun savePlan(date: String, visits: List<Visit>) {
+        request("DELETE", "/rest/v1/visits?plan_date=eq.$date&crm_event_id=is.null")
+        if (visits.isNotEmpty()) {
+            val arr = JSONArray()
+            visits.forEachIndexed { i, v -> arr.put(v.toJson(date, i + 1)) }
+            request("POST", "/rest/v1/visits", arr.toString())
+        }
+        for (v in visits) {
+            val id = v.companyId ?: continue
+            val o = JSONObject()
+                .put("customer_type", v.customerType)
+                .put("contact_name", v.contactName.trim())
+                .put("designation", v.designation.trim())
+                .put("consultant", v.consultant.trim())
+            request("PATCH", "/rest/v1/companies?id=eq.$id", o.toString())
+        }
+    }
+
+    // ---------- HTTP ----------
+
+    private suspend fun request(
+        method: String,
+        path: String,
+        body: String? = null,
+        auth: Boolean = true,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): String = withContext(Dispatchers.IO) {
+        if (baseUrl.contains("YOUR-PROJECT")) throw ApiException("App is not connected to Supabase yet")
+        val token = if (auth) {
+            refreshIfNeeded()
+            prefs.getString("access_token", null)
+        } else null
+        rawRequest(method, path, body, token, extraHeaders)
+    }
+
+    private fun rawRequest(
+        method: String,
+        path: String,
+        body: String?,
+        token: String?,
+        extraHeaders: Map<String, String>,
+    ): String {
+        val conn = URL(baseUrl + path).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 15000
+            conn.readTimeout = 20000
+            conn.setRequestProperty("apikey", apiKey)
+            conn.setRequestProperty("Authorization", "Bearer ${token ?: apiKey}")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Accept", "application/json")
+            extraHeaders.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+            if (body != null) {
+                conn.doOutput = true
+                conn.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                val msg = try {
+                    val o = JSONObject(text)
+                    o.optString("msg").ifBlank { o.optString("message") }
+                        .ifBlank { o.optString("error_description") }
+                        .ifBlank { o.optString("error") }
+                } catch (e: Exception) { "" }
+                if (code == 401 && token != null) {
+                    prefs.edit().remove("refresh_token").apply()
+                    throw ApiException("Session expired. Please sign in again.")
+                }
+                throw ApiException(msg.ifBlank { "Request failed ($code)" })
+            }
+            return text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    companion object {
+        fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+    }
+}
