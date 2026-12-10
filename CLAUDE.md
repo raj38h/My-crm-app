@@ -37,6 +37,7 @@ app/src/main/java/com/raj/mycrm/
   ReportFormatter.kt plan and day-report WhatsApp text
   Sheets.kt, Xlsx.kt Excel export (vertical sheet + visit tracker)
   Updater.kt         self-update from the latest GitHub release
+  EmailTemplates.kt  email template blanks (web: email.ts)
   Assistant.kt       CRM to-do list (events, Raw Data, approvals) + 2-hourly background check and notifications
 app/src/test/        unit tests (ReportFormatterTest etc.)
 web/src/             model.ts, api.ts, assistant.ts, report.ts, sheets.ts, xlsx.ts, App.tsx, styles.css, report.test.ts
@@ -62,6 +63,7 @@ supabase/migrations/ schema, in order
   - `contacts`: company_id, name, department, designation, phone, email
   - `visits`: plan_date, seq, company, stage, meeting_time, contact fields, report fields (status, feedback, contact_phone, contact_email, department), crm_event_id
   - `profile`: emp_id, owner_name, quarter
+  - `email_templates`: name, subject, body (filled blanks: {name} {first name} {company} {designation} {date} {stage}; Gmail opens with it, Raj presses Send)
 - To change the schema, add `supabase/migrations/<timestamp>_<name>.sql` (idempotent: `add column if not exists`), run it in the dashboard SQL editor, then push the code.
 - Email confirmation is on for sign-up.
 - Saving a plan or report updates that day's visit rows in place (matched by row id, else company), adds new ones, then deletes dropped ones. It never writes `crm_event_id`: only the CRM run sets it. It also adds the visit's contact to `contacts` (new people only at companies without an A/C ID).
