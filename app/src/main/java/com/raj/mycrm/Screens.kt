@@ -1030,6 +1030,7 @@ fun ReportScreen(state: AppState) {
                         people = state.contactsFor(v.companyId),
                         accountNo = state.accountNo(v.companyId),
                         onChange = { if (i < state.visits.size) state.visits[i] = it },
+                        onEmail = { state.emailVisit(v) },
                     )
                 }
             }
@@ -1044,6 +1045,7 @@ private fun ReportCard(
     people: List<Contact>,
     accountNo: String,
     onChange: (Visit) -> Unit,
+    onEmail: () -> Unit,
 ) {
     val x = LocalExtra.current
     Surface(
@@ -1064,6 +1066,11 @@ private fun ReportCard(
                         visit.visitStage.takeIf { it.isNotBlank() },
                     ).filterNotNull().joinToString(" · ")
                     if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.labelSmall, color = x.muted)
+                }
+                OutlinedButton(onClick = onEmail, shape = pill, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Icon(Icons.Filled.Email, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Email")
                 }
             }
             SectionLabel("Visit status")
@@ -1288,6 +1295,7 @@ fun TabsShell(state: AppState) {
                     Triple(Screen.Plan, "Plan", Icons.Filled.EventNote),
                     Triple(Screen.Companies, "Companies", Icons.Filled.Business),
                     Triple(Screen.Contacts, "Contacts", Icons.Filled.Contacts),
+                    Triple(Screen.Templates, "Templates", Icons.Filled.Email),
                     Triple(Screen.Assistant, "Assistant", Icons.Filled.AutoAwesome),
                 ).forEach { (screen, label, icon) ->
                     val count = if (screen == Screen.Assistant) state.todos().size else 0
@@ -1313,6 +1321,7 @@ fun TabsShell(state: AppState) {
             when (state.screen) {
                 Screen.Companies -> CompaniesScreen(state)
                 Screen.Contacts -> ContactsScreen(state)
+                Screen.Templates -> TemplatesScreen(state)
                 Screen.Assistant -> AssistantScreen(state)
                 else -> PlanScreen(state)
             }
@@ -1453,6 +1462,9 @@ fun ContactsScreen(state: AppState) {
                                 val co = state.companyName(c.companyId)
                                 if (co.isNotBlank()) Text(co, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            if (c.email.isNotBlank()) IconButton(onClick = { state.emailContact(c) }) {
+                                Icon(Icons.Filled.Email, "Email", tint = MaterialTheme.colorScheme.primary)
+                            }
                             if (c.phone.isNotBlank()) {
                                 IconButton(onClick = {
                                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:${c.phone}")))
@@ -1536,6 +1548,181 @@ fun ContactsScreen(state: AppState) {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
+}
+
+// ---------------- Email templates ----------------
+
+@Composable
+fun TemplatesScreen(state: AppState) {
+    val x = LocalExtra.current
+    var editing by remember { mutableStateOf<EmailTemplate?>(null) }
+    var isNew by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<EmailTemplate?>(null) }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { InnerBar("Email templates", "${state.templates.size} saved", onBack = null) },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { isNew = true; editing = EmailTemplate("", "") },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                shape = CircleShape,
+            ) { Icon(Icons.Filled.Add, "Add template") }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Busy(state)
+            Text(
+                "Write a template once, e.g. Introduction or Follow-up. After a visit, tap Email on the day report or on a contact, pick a template, and Gmail opens with it filled in.",
+                style = MaterialTheme.typography.bodySmall, color = x.muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.templates.isEmpty() && !state.busy) item {
+                    EmptyState("No templates yet", "Tap + to write your first one.")
+                }
+                items(state.templates, key = { it.id }) { t ->
+                    Surface(
+                        onClick = { isNew = false; editing = t },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, x.border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(t.name, style = MaterialTheme.typography.titleSmall)
+                            if (t.subject.isNotBlank()) Text(t.subject, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t.body, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editing?.let { start ->
+        var t by remember(start) { mutableStateOf(start) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(if (isNew) "Add template" else "Edit template") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppField(t.name, { t = t.copy(name = it) }, "Template name, e.g. Introduction")
+                    AppField(t.subject, { t = t.copy(subject = it) }, "Subject", keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                    AppField(
+                        t.body, { t = t.copy(body = it) }, "Message",
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp),
+                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        singleLine = false,
+                    )
+                    Text(
+                        "Blanks filled in for you: ${EmailTemplates.PLACEHOLDERS.joinToString(" ")}. Your Gmail signature is added by Gmail.",
+                        style = MaterialTheme.typography.bodySmall, color = x.muted,
+                    )
+                    if (!isNew) TextButton(onClick = { deleting = start; editing = null }) {
+                        Text("Delete template", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = t.name.isNotBlank(),
+                    onClick = {
+                        val toSave = t
+                        val creating = isNew
+                        editing = null
+                        state.task {
+                            state.api.saveTemplate(toSave, creating)
+                            val list = state.api.templates()
+                            state.templates.clear(); state.templates.addAll(list)
+                        }
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+        )
+    }
+
+    deleting?.let { t ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete the ${t.name} template?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    state.task {
+                        state.api.deleteTemplate(t.id)
+                        state.templates.removeAll { it.id == t.id }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Pick a template, check the filled-in email, then open Gmail to send it. */
+@Composable
+fun EmailDialog(state: AppState, draft: EmailDraft) {
+    val x = LocalExtra.current
+    var picked by remember(draft) { mutableStateOf<String?>(null) }
+    var to by remember(draft) { mutableStateOf(draft.to) }
+    var subject by remember(draft) { mutableStateOf("") }
+    var body by remember(draft) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { state.emailDraft = null },
+        title = { Text("Email ${draft.ctx.company.ifBlank { draft.ctx.name }}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.templates.isEmpty()) {
+                    Text("No templates yet. Add one on the Templates tab.", color = x.muted)
+                    return@Column
+                }
+                SectionLabel("Template")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.templates.forEach { t ->
+                        FilterChip(
+                            selected = picked == t.id,
+                            onClick = {
+                                picked = t.id
+                                subject = EmailTemplates.fill(t.subject, draft.ctx)
+                                body = EmailTemplates.fill(t.body, draft.ctx)
+                            },
+                            label = { Text(t.name) },
+                            shape = pill,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = Color.White,
+                            ),
+                        )
+                    }
+                }
+                AppField(to, { to = it.trim() }, "To", leading = Icons.Filled.Email, keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+                if (to.isBlank()) Text("No email for this contact yet. Type it here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                if (picked != null) {
+                    AppField(subject, { subject = it }, "Subject", keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                    AppField(
+                        body, { body = it }, "Message",
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
+                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        singleLine = false,
+                    )
+                    Text("Check it, then press Send in Gmail.", style = MaterialTheme.typography.bodySmall, color = x.muted)
+                }
+            }
+        },
+        confirmButton = {
+            if (state.templates.isEmpty()) TextButton(onClick = { state.emailDraft = null; state.screen = Screen.Templates }) { Text("Add template") }
+            else TextButton(enabled = picked != null && to.isNotBlank(), onClick = { state.openGmail(to, subject, body) }) { Text("Open Gmail") }
+        },
+        dismissButton = { TextButton(onClick = { state.emailDraft = null }) { Text("Cancel") } },
+    )
 }
 
 @Composable
