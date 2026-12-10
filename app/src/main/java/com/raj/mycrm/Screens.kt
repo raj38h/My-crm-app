@@ -513,6 +513,7 @@ fun DetailsScreen(state: AppState) {
                     VisitCard(
                         index = i,
                         visit = v,
+                        people = state.contactsFor(v.companyId),
                         count = state.visits.size,
                         onChange = { state.visits[i] = it },
                         onMove = { state.move(i, it) },
@@ -555,6 +556,7 @@ fun DetailsScreen(state: AppState) {
 private fun VisitCard(
     index: Int,
     visit: Visit,
+    people: List<Contact>,
     count: Int,
     onChange: (Visit) -> Unit,
     onMove: (Int) -> Unit,
@@ -620,6 +622,22 @@ private fun VisitCard(
                 Icon(Icons.Filled.Schedule, null)
                 Spacer(Modifier.width(8.dp))
                 Text(if (visit.meetingTime.isBlank()) "Set meeting time" else "Meeting at ${visit.meetingTime}")
+            }
+            SectionLabel("Contact person")
+            if (people.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                people.forEach { p ->
+                    val chosen = visit.contactName.equals(p.name, ignoreCase = true)
+                    FilterChip(
+                        selected = chosen,
+                        onClick = { onChange(visit.copy(contactName = p.name, designation = p.designation.ifBlank { visit.designation })) },
+                        label = { Text(if (p.designation.isBlank()) p.name else "${p.name} · ${p.designation}") },
+                        leadingIcon = { Icon(Icons.Filled.Person, null, Modifier.size(16.dp)) },
+                        shape = pill,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = x.primarySoft,
+                        ),
+                    )
+                }
             }
             AppField(visit.contactName, { onChange(visit.copy(contactName = it)) }, "Contact person name", leading = Icons.Filled.Person)
             AppField(visit.designation, { onChange(visit.copy(designation = it)) }, "Designation")

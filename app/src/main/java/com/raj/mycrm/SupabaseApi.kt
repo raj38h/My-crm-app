@@ -69,6 +69,12 @@ class SupabaseApi(context: Context) {
         return (0 until arr.length()).map { Company.fromJson(arr.getJSONObject(it)) }
     }
 
+    suspend fun contacts(): List<Contact> {
+        val res = request("GET", "/rest/v1/contacts?select=id,company_id,name,designation,phone&order=name.asc")
+        val arr = JSONArray(res)
+        return (0 until arr.length()).map { Contact.fromJson(arr.getJSONObject(it)) }
+    }
+
     suspend fun saveCompany(c: Company, isNew: Boolean) {
         val o = JSONObject()
             .put("name", c.name.trim())

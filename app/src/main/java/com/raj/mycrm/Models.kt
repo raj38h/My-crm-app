@@ -68,6 +68,24 @@ data class Visit(
     }
 }
 
+data class Contact(
+    val id: String,
+    val companyId: String?,
+    val name: String,
+    val designation: String,
+    val phone: String,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = Contact(
+            id = o.getString("id"),
+            companyId = if (o.isNull("company_id")) null else o.getString("company_id"),
+            name = o.optString("name"),
+            designation = o.optString("designation"),
+            phone = o.optString("phone"),
+        )
+    }
+}
+
 val VISIT_STAGES = listOf(
     "Introduction",
     "Requirement Discussion",

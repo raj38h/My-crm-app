@@ -35,6 +35,9 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
     var date by mutableStateOf(LocalDate.now())
     val companies = mutableStateListOf<Company>()
     val visits = mutableStateListOf<Visit>() // selected visits, in report order
+    val contacts = mutableStateListOf<Contact>()
+
+    fun contactsFor(companyId: String?) = contacts.filter { it.companyId != null && it.companyId == companyId }
 
     var update by mutableStateOf<UpdateInfo?>(null)
     var updateProgress by mutableStateOf<Float?>(null)
@@ -82,6 +85,8 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         companies.clear(); companies.addAll(list)
         val saved = api.visitsFor(date.toString())
         visits.clear(); visits.addAll(saved)
+        val people = try { api.contacts() } catch (e: ApiException) { emptyList() }
+        contacts.clear(); contacts.addAll(people)
     }
 
     fun reloadCompanies() = task {
