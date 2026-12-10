@@ -875,7 +875,8 @@ fun CompaniesScreen(state: AppState) {
                                 c.rawDataStatus.isNotBlank() -> "CRM Raw Data: ${c.rawDataStatus}${if (c.rawDataNo.isNotBlank()) " (${c.rawDataNo})" else ""}"
                                 missing.isEmpty() -> "Ready for CRM Raw Data"
                                 else -> "For CRM Raw Data, still needed: " + missing.joinToString(", ")
-                            },
+                            } + (rawDataLookup(c).takeIf { it.isNotEmpty() && c.rawDataStatus.isBlank() }
+                                ?.let { "\nClaude will fill: " + it.joinToString(", ") } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (missing.isEmpty() || c.rawDataStatus.isNotBlank()) MaterialTheme.colorScheme.primary else x.muted,
                         )

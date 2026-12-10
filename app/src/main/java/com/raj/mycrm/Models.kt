@@ -196,16 +196,26 @@ fun emailProblem(email: String): String? {
     return null
 }
 
-/** What is still missing before a Raw Data record can be created in the CRM (the CRM's required fields). */
+/**
+ * What only the rep can give before a Raw Data record can be created: the contact's company email, mobile and title.
+ * Company details (rawDataLookup) don't block: the CRM run fills them from the app, the key account sheet or the web.
+ */
+@Suppress("UNUSED_PARAMETER")
 fun rawDataMissing(c: Company, contacts: List<Contact>): List<String> {
     val out = mutableListOf<String>()
-    if (c.cin.isBlank() && c.gstin.isBlank()) out += "CIN or GST"
     val p = contacts.firstOrNull { it.email.isNotBlank() && emailProblem(it.email) == null }
     if (p == null) out += "contact with company email"
     else {
         if (p.phone.isBlank()) out += "contact mobile"
         if (p.designation.isBlank()) out += "contact title"
     }
+    return out
+}
+
+/** Company details the CRM needs that are not in the app yet. Claude looks them up when it files the Raw Data. */
+fun rawDataLookup(c: Company): List<String> {
+    val out = mutableListOf<String>()
+    if (c.cin.isBlank() && c.gstin.isBlank()) out += "CIN or GST"
     if (c.industry.isBlank()) out += "industry"
     if (c.subIndustry.isBlank()) out += "sub-industry"
     if (c.ownership.isBlank()) out += "ownership"

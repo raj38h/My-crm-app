@@ -176,16 +176,25 @@ export function emailProblem(email: string): string | null {
   return null
 }
 
-/** What is still missing before a Raw Data record can be created in the CRM (the CRM's required fields). */
-export function rawDataMissing(c: Company, contacts: Contact[]): string[] {
+/**
+ * What only the rep can give before a Raw Data record can be created: the contact's company email, mobile and title.
+ * Company details (rawDataLookup) don't block: the CRM run fills them from the app, the key account sheet or the web.
+ */
+export function rawDataMissing(_c: Company, contacts: Contact[]): string[] {
   const out: string[] = []
-  if (!c.cin.trim() && !c.gstin.trim()) out.push('CIN or GST')
   const p = contacts.find(x => x.email.trim() && !emailProblem(x.email))
   if (!p) out.push('contact with company email')
   else {
     if (!p.phone.trim()) out.push('contact mobile')
     if (!p.designation.trim()) out.push('contact title')
   }
+  return out
+}
+
+/** Company details the CRM needs that are not in the app yet. Claude looks them up when it files the Raw Data. */
+export function rawDataLookup(c: Company): string[] {
+  const out: string[] = []
+  if (!c.cin.trim() && !c.gstin.trim()) out.push('CIN or GST')
   if (!c.industry.trim()) out.push('industry')
   if (!c.subIndustry.trim()) out.push('sub-industry')
   if (!c.ownership.trim()) out.push('ownership')

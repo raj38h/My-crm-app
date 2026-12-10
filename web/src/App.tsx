@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from './api.ts'
 import {
-  NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, emailProblem, rawDataMissing, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, emailProblem, rawDataLookup, rawDataMissing, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
@@ -714,8 +714,10 @@ function CompanyForm({ initial, contacts, onSave, onCancel, onDelete }: { initia
       </div>
       {!c.crmAccountNo.trim() && (() => {
         const missing = rawDataMissing(c, contacts)
+        const look = rawDataLookup(c)
         return <p className="muted">{c.rawDataStatus ? `CRM Raw Data: ${c.rawDataStatus}${c.rawDataNo ? ` (${c.rawDataNo})` : ''}`
-          : missing.length ? `For CRM Raw Data, still needed: ${missing.join(', ')}` : 'Ready for CRM Raw Data'}</p>
+          : missing.length ? `For CRM Raw Data, still needed: ${missing.join(', ')}` : 'Ready for CRM Raw Data'}
+          {!c.rawDataStatus && look.length > 0 && <><br />Claude will fill: {look.join(', ')}</>}</p>
       })()}
       <div className="row gap end">
         {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}

@@ -26,9 +26,9 @@ test('to-dos: events, held events, raw data and approvals', () => {
   ])
   assert.equal(todos[3].detail, '21-11-26 · FOLLOWUP')
   assert.equal(todos[5].detail, 'New Guy · no email')
-  assert.match(todos[6].detail, /CIN or GST/)
   assert.match(todos[6].detail, /company email/)
-  assert.match(todos[6].detail, /annual revenue/)
+  assert.doesNotMatch(todos[6].detail, /annual revenue/)
+  assert.equal(todos[8].detail, 'Ready to file')
 })
 
 test('changes: new to-dos, created events and approvals', () => {
@@ -53,4 +53,13 @@ test('contacts from a visit: add new people, fill in known ones', () => {
   assert.deepEqual(contactChange(v, [known]), { id: 'k', fields: { phone: '98' } })
   assert.equal(contactChange({ ...v, contactPhone: '' }, [known]), null)
   assert.equal(contactChange({ ...v, contactName: ' ' }, []), null)
+})
+
+test('raw data: company details Claude can look up do not block filing', () => {
+  const bare = { ...emptyCompany(), id: 'e', name: 'Echo', city: 'Verna' }
+  const p: Contact[] = [{ id: 'p5', companyId: 'e', name: 'E', designation: 'IT HEAD', phone: '1', email: 'e@echo.in', department: '' }]
+  const [t] = assistantTodos([bare], p, [], '2026-12-10')
+  assert.equal(t.kind, 'rawdata')
+  assert.match(t.detail, /^Ready · Claude fills CIN or GST, industry/)
+  assert.doesNotMatch(t.detail, /city/)
 })
