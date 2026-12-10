@@ -111,10 +111,34 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
 
     fun isSelected(c: Company) = visits.any { it.companyId == c.id }
 
+    /** Adds or removes a company; a new visit is pre-filled from the company, its contacts and the last visit. */
     fun toggle(c: Company) {
         val i = visits.indexOfFirst { it.companyId == c.id }
-        if (i >= 0) visits.removeAt(i) else visits.add(Visit.fromCompany(c))
+        if (i >= 0) {
+            visits.removeAt(i)
+            return
+        }
+        var v = Visit.fromCompany(c)
+        val people = contactsFor(c.id)
+        if (v.contactName.isBlank() && people.isNotEmpty()) {
+            v = v.copy(contactName = people[0].name, designation = v.designation.ifBlank { people[0].designation })
+        }
+        visits.add(v)
+        scope.launch {
+            val last = try { api.lastVisit(c.id, date.toString()) } catch (e: Exception) { null } ?: return@launch
+            val j = visits.indexOfFirst { it.companyId == c.id }
+            if (j < 0) return@launch
+            val cur = visits[j]
+            visits[j] = cur.copy(
+                visitStage = cur.visitStage.ifBlank { last.visitStage },
+                consultant = cur.consultant.ifBlank { last.consultant },
+                contactName = cur.contactName.ifBlank { last.contactName },
+                designation = cur.designation.ifBlank { last.designation },
+            )
+        }
     }
+
+    fun accountNo(companyId: String?) = companies.firstOrNull { it.id == companyId }?.crmAccountNo ?: ""
 
     fun move(i: Int, delta: Int) {
         val j = i + delta

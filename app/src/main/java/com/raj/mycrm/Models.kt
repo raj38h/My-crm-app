@@ -9,6 +9,7 @@ data class Company(
     val contactName: String = "",
     val designation: String = "",
     val consultant: String = "",
+    val crmAccountNo: String = "",
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Company(
@@ -18,6 +19,7 @@ data class Company(
             contactName = o.optString("contact_name"),
             designation = o.optString("designation"),
             consultant = o.optString("consultant"),
+            crmAccountNo = if (o.isNull("crm_account_no")) "" else o.optString("crm_account_no"),
         )
     }
 }

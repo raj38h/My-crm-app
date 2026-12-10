@@ -18,3 +18,5 @@ drop policy if exists "own contacts" on public.contacts;
 create policy "own contacts" on public.contacts for all to authenticated
     using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
+
+alter table public.companies add column if not exists crm_account_no text;

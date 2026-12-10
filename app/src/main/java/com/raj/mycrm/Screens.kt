@@ -473,6 +473,10 @@ private fun CompanyPickRow(c: Company, idx: Int, onClick: () -> Unit) {
                 Text(c.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TypeTag(c.customerType)
+                    if (c.crmAccountNo.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(c.crmAccountNo, style = MaterialTheme.typography.labelSmall, color = x.muted)
+                    }
                     if (c.contactName.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
                         Text(c.contactName, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1)
@@ -524,6 +528,7 @@ fun DetailsScreen(state: AppState) {
                         index = i,
                         visit = v,
                         people = state.contactsFor(v.companyId),
+                        accountNo = state.accountNo(v.companyId),
                         count = state.visits.size,
                         onChange = { state.visits[i] = it },
                         onMove = { state.move(i, it) },
@@ -567,6 +572,7 @@ private fun VisitCard(
     index: Int,
     visit: Visit,
     people: List<Contact>,
+    accountNo: String,
     count: Int,
     onChange: (Visit) -> Unit,
     onMove: (Int) -> Unit,
@@ -585,13 +591,15 @@ private fun VisitCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NumberBadge(index + 1)
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    visit.companyName,
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        visit.companyName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (accountNo.isNotBlank()) Text("CRM $accountNo", style = MaterialTheme.typography.labelSmall, color = x.muted)
+                }
                 IconButton(onClick = { onMove(-1) }, enabled = index > 0) { Icon(Icons.Filled.KeyboardArrowUp, "Move up") }
                 IconButton(onClick = { onMove(1) }, enabled = index < count - 1) { Icon(Icons.Filled.KeyboardArrowDown, "Move down") }
                 IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, "Remove") }
@@ -719,7 +727,7 @@ fun CompaniesScreen(state: AppState) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     TypeTag(c.customerType)
                                     val n = state.contactsFor(c.id).size
-                            val sub = listOf(c.contactName, if (n > 1) "$n contacts" else "").filter { it.isNotBlank() }.joinToString(" · ")
+                            val sub = listOf(c.crmAccountNo, c.contactName, if (n > 1) "$n contacts" else "").filter { it.isNotBlank() }.joinToString(" · ")
                                     if (sub.isNotBlank()) {
                                         Spacer(Modifier.width(6.dp))
                                         Text(sub, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1)
@@ -751,6 +759,8 @@ fun CompaniesScreen(state: AppState) {
                     AppField(c.contactName, { c = c.copy(contactName = it) }, "Contact person")
                     AppField(c.designation, { c = c.copy(designation = it) }, "Designation")
                     AppField(c.consultant, { c = c.copy(consultant = it) }, "Consultant / project")
+                    AppField(c.crmAccountNo, { c = c.copy(crmAccountNo = it) }, "CRM account ID (ACC…)",
+                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
                 }
             },
             confirmButton = {

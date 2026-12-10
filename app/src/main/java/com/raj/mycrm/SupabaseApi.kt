@@ -97,6 +97,7 @@ class SupabaseApi(context: Context) {
             .put("contact_name", c.contactName.trim())
             .put("designation", c.designation.trim())
             .put("consultant", c.consultant.trim())
+            .put("crm_account_no", c.crmAccountNo.trim().uppercase().ifBlank { null } ?: JSONObject.NULL)
         if (isNew) request("POST", "/rest/v1/companies", o.toString())
         else request("PATCH", "/rest/v1/companies?id=eq.${c.id}", o.toString())
     }
@@ -114,6 +115,13 @@ class SupabaseApi(context: Context) {
             "POST", "/rest/v1/companies?on_conflict=user_id,name", arr.toString(),
             extraHeaders = mapOf("Prefer" to "resolution=ignore-duplicates,return=minimal"),
         )
+    }
+
+    /** The most recent earlier visit to this company, used to pre-fill a new plan. */
+    suspend fun lastVisit(companyId: String, before: String): Visit? {
+        val res = request("GET", "/rest/v1/visits?select=*&company_id=eq.$companyId&plan_date=lt.$before&order=plan_date.desc&limit=1")
+        val arr = JSONArray(res)
+        return if (arr.length() > 0) Visit.fromJson(arr.getJSONObject(0)) else null
     }
 
     suspend fun visitsFor(date: String): List<Visit> {
