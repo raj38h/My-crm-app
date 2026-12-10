@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -678,6 +679,8 @@ fun CompaniesScreen(state: AppState) {
     var isNew by remember { mutableStateOf(false) }
     var pasting by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Company?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val filtered = state.companies.filter { it.name.contains(query.trim(), ignoreCase = true) }
 
@@ -686,6 +689,7 @@ fun CompaniesScreen(state: AppState) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             InnerBar("Companies", "${state.companies.size} saved", onBack = null) {
+                IconButton(onClick = { exporting = true }) { Icon(Icons.Filled.Download, "Download sheets") }
                 IconButton(onClick = { pasting = true }) { Icon(Icons.Filled.ContentPaste, "Paste list") }
             }
         },
@@ -761,6 +765,12 @@ fun CompaniesScreen(state: AppState) {
                     AppField(c.consultant, { c = c.copy(consultant = it) }, "Consultant / project")
                     AppField(c.crmAccountNo, { c = c.copy(crmAccountNo = it) }, "CRM account ID (ACC…)",
                         keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                    AppField(c.industry, { c = c.copy(industry = it) }, "Industry")
+                    AppField(c.subIndustry, { c = c.copy(subIndustry = it) }, "Sub-industry", singleLine = false)
+                    AppField(c.cin, { c = c.copy(cin = it) }, "CIN",
+                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                    AppField(c.gstin, { c = c.copy(gstin = it) }, "GSTIN",
+                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
                 }
             },
             confirmButton = {
@@ -797,6 +807,46 @@ fun CompaniesScreen(state: AppState) {
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (exporting) {
+        AlertDialog(
+            onDismissRequest = { exporting = false },
+            title = { Text("Download Excel") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Built from your latest companies, contacts and visits. Saved to Downloads and ready to share.",
+                        style = MaterialTheme.typography.bodySmall, color = x.muted)
+                    Button(onClick = { exporting = false; state.exportSheet(vertical = true) }, shape = pill, modifier = Modifier.fillMaxWidth()) {
+                        Text("Vertical sheet (key accounts)")
+                    }
+                    Button(onClick = { exporting = false; state.exportSheet(vertical = false) }, shape = pill, modifier = Modifier.fillMaxWidth()) {
+                        Text("Visit tracker")
+                    }
+                    TextButton(onClick = { exporting = false; state.loadProfile(); settings = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Sheet settings (Emp ID, owner, quarter)")
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { exporting = false }) { Text("Close") } },
+        )
+    }
+
+    if (settings) {
+        var p by remember(state.profile) { mutableStateOf(state.profile) }
+        AlertDialog(
+            onDismissRequest = { settings = false },
+            title = { Text("Sheet settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppField(p.empId, { p = p.copy(empId = it) }, "Emp ID")
+                    AppField(p.ownerName, { p = p.copy(ownerName = it) }, "Owner name")
+                    AppField(p.quarter, { p = p.copy(quarter = it) }, "Quarter, e.g. Q3 OND (26-27)")
+                }
+            },
+            confirmButton = { TextButton(onClick = { settings = false; state.saveProfile(p) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { settings = false }) { Text("Cancel") } },
         )
     }
 

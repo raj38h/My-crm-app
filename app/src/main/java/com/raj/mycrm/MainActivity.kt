@@ -62,6 +62,55 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         }
     }
 
+    var profile by mutableStateOf(Profile())
+
+    fun loadProfile() = task { profile = api.profile() }
+
+    fun saveProfile(p: Profile) = task {
+        api.saveProfile(p)
+        profile = p
+        toast("Sheet settings saved")
+    }
+
+    /** Builds an Excel file from live data, saves it to Downloads and opens the share sheet. */
+    fun exportSheet(vertical: Boolean) = task {
+        profile = api.profile()
+        val rows = api.allVisits()
+        val list = api.companies()
+        companies.clear(); companies.addAll(list)
+        val sheet = if (vertical) Sheets.vertical(profile, list, rows) else Sheets.tracker(list, rows)
+        val stamp = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy"))
+        val name = if (vertical) "Key Accounts ${profile.quarter.ifBlank { "List" }} $stamp.xlsx" else "Visit Tracker $stamp.xlsx"
+        val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = java.io.File(dir, name.replace("/", "-"))
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Xlsx.write(file, listOf(sheet)) }
+        val saved = saveToDownloads(file)
+        if (saved) toast("Saved to Downloads: ${file.name}")
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(send, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+
+    private fun saveToDownloads(file: java.io.File): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 29) return false
+        return try {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, file.name)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
 
     fun task(block: suspend () -> Unit) {

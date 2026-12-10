@@ -64,7 +64,7 @@ class SupabaseApi(context: Context) {
     // ---------- Data ----------
 
     suspend fun companies(): List<Company> {
-        val res = request("GET", "/rest/v1/companies?select=*&order=name.asc")
+        val res = request("GET", "/rest/v1/companies?select=*&order=sr.asc.nullslast,name.asc")
         val arr = JSONArray(res)
         return (0 until arr.length()).map { Company.fromJson(arr.getJSONObject(it)) }
     }
@@ -98,6 +98,10 @@ class SupabaseApi(context: Context) {
             .put("designation", c.designation.trim())
             .put("consultant", c.consultant.trim())
             .put("crm_account_no", c.crmAccountNo.trim().uppercase().ifBlank { null } ?: JSONObject.NULL)
+            .put("industry", c.industry.trim())
+            .put("sub_industry", c.subIndustry.trim())
+            .put("cin", c.cin.trim().uppercase())
+            .put("gstin", c.gstin.trim().uppercase())
         if (isNew) request("POST", "/rest/v1/companies", o.toString())
         else request("PATCH", "/rest/v1/companies?id=eq.${c.id}", o.toString())
     }
@@ -122,6 +126,32 @@ class SupabaseApi(context: Context) {
         val res = request("GET", "/rest/v1/visits?select=*&company_id=eq.$companyId&plan_date=lt.$before&order=plan_date.desc&limit=1")
         val arr = JSONArray(res)
         return if (arr.length() > 0) Visit.fromJson(arr.getJSONObject(0)) else null
+    }
+
+    suspend fun allVisits(): List<VisitRow> {
+        val res = request("GET", "/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation&order=plan_date.asc,seq.asc")
+        val arr = JSONArray(res)
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            VisitRow(
+                java.time.LocalDate.parse(o.getString("plan_date")),
+                if (o.isNull("company_id")) null else o.getString("company_id"),
+                o.optString("company_name"), o.optString("visit_stage"), o.optString("contact_name"), o.optString("designation"),
+            )
+        }
+    }
+
+    suspend fun profile(): Profile {
+        val arr = JSONArray(request("GET", "/rest/v1/profile?select=*"))
+        if (arr.length() == 0) return Profile()
+        val o = arr.getJSONObject(0)
+        return Profile(o.optString("emp_id"), o.optString("owner_name"), o.optString("quarter"))
+    }
+
+    suspend fun saveProfile(p: Profile) {
+        val o = JSONObject().put("emp_id", p.empId.trim()).put("owner_name", p.ownerName.trim()).put("quarter", p.quarter.trim())
+        request("POST", "/rest/v1/profile?on_conflict=user_id", o.toString(),
+            extraHeaders = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"))
     }
 
     suspend fun visitsFor(date: String): List<Visit> {

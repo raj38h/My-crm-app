@@ -10,6 +10,14 @@ data class Company(
     val designation: String = "",
     val consultant: String = "",
     val crmAccountNo: String = "",
+    val industry: String = "",
+    val subIndustry: String = "",
+    val annualRevenue: Long? = null,
+    val employees: Int? = null,
+    val cin: String = "",
+    val gstin: String = "",
+    val monthPlan: String = "",
+    val sr: Int? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Company(
@@ -20,6 +28,14 @@ data class Company(
             designation = o.optString("designation"),
             consultant = o.optString("consultant"),
             crmAccountNo = if (o.isNull("crm_account_no")) "" else o.optString("crm_account_no"),
+            industry = o.optString("industry"),
+            subIndustry = o.optString("sub_industry"),
+            annualRevenue = if (o.isNull("annual_revenue") || !o.has("annual_revenue")) null else o.optLong("annual_revenue"),
+            employees = if (o.isNull("employees") || !o.has("employees")) null else o.optInt("employees"),
+            cin = o.optString("cin"),
+            gstin = o.optString("gstin"),
+            monthPlan = o.optString("month_plan"),
+            sr = if (o.isNull("sr") || !o.has("sr")) null else o.optInt("sr"),
         )
     }
 }
