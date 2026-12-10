@@ -20,6 +20,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Check Excel output opens
+        run: |
+          pip install -q openpyxl
+          python3 -c "
+          import openpyxl
+          for f in ['app/build/test-xlsx/vertical.xlsx','app/build/test-xlsx/tracker.xlsx']:
+              ws = openpyxl.load_workbook(f).active
+              print(f, ws.title, ws.max_row, ws.max_column)
+              for r in ws.iter_rows(values_only=True): print(r)
+          "
       - name: Restore signing key
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
