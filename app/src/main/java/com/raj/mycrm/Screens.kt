@@ -1318,6 +1318,12 @@ fun AssistantScreen(state: AppState) {
                 style = MaterialTheme.typography.bodySmall, color = x.muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            Button(
+                onClick = { state.syncNow() },
+                enabled = todos.isNotEmpty(),
+                shape = pill,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) { Text("Sync CRM now") }
             if (todos.isEmpty() && state.rowsLoaded && !state.busy) EmptyState("All done", "Nothing waiting in the CRM.")
             LazyColumn(
                 Modifier.fillMaxSize(),
