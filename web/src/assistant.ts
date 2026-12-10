@@ -1,4 +1,4 @@
-import { NOT_HELD, dmyShort, emailProblem, rawDataMissing, rawDataState, type Company, type Contact, type VisitRow } from './model.ts'
+import { ASSISTANT_START, NOT_HELD, dmyShort, emailProblem, rawDataMissing, rawDataState, type Company, type Contact, type VisitRow } from './model.ts'
 
 /** One thing the CRM assistant (Claude) or Raj still has to do. Same logic as Assistant.kt in the phone app. */
 export interface Todo {
@@ -48,6 +48,8 @@ export function assistantTodos(companies: Company[], contacts: Contact[], visits
     if (v.date > today || (!v.status && v.date >= weekAgo)) continue
     const c = v.companyId ? byId.get(v.companyId) : undefined
     const kind: TodoKind = c?.crmAccountNo ? 'event' : 'hold'
+    // Before the Assistant, events were made by hand: an old visit with no status is already in the CRM.
+    if (kind === 'event' && !v.status && v.date < ASSISTANT_START) continue
     const key = `${kind}|${v.companyId ?? v.companyName.toLowerCase()}|${v.date}`
     if (seen.has(key)) continue
     seen.add(key)
@@ -80,15 +82,21 @@ export function assistantTodos(companies: Company[], contacts: Contact[], visits
 /** What the last check remembered: enough to tell what is new and what got done. */
 export interface TodoSeen { key: string; kind: TodoKind; company: string }
 
-/** Lines for a notification: new to-dos, events created and Raw Data approved since the last check. */
-export function todoChanges(prev: TodoSeen[], now: Todo[]): string[] {
+/**
+ * Lines for a notification: new to-dos, events created and Raw Data approved since the last check.
+ * "Event created" only when the visit now has a CRM event, and "approved" only when the company now has
+ * an A/C ID, so a visit marked Not Held or a removed company doesn't read as done.
+ */
+export function todoChanges(prev: TodoSeen[], now: Todo[], companies: Company[], visits: VisitRow[]): string[] {
   const before = new Set(prev.map(t => t.key))
   const after = new Set(now.map(t => t.key))
+  const withEvent = new Set(visits.filter(v => v.crmEventId).map(v => `event|${v.companyId ?? v.companyName.toLowerCase()}|${v.date}`))
+  const withAc = new Set(companies.filter(c => c.crmAccountNo).map(c => `approval|${c.id}`))
   const out: string[] = []
   for (const p of prev) {
     if (after.has(p.key)) continue
-    if (p.kind === 'event') out.push(`Event created: ${p.company}`)
-    if (p.kind === 'approval') out.push(`Raw Data approved: ${p.company}`)
+    if (p.kind === 'event' && withEvent.has(p.key)) out.push(`Event created: ${p.company}`)
+    if (p.kind === 'approval' && withAc.has(p.key)) out.push(`Raw Data approved: ${p.company}`)
   }
   for (const t of now) if (!before.has(t.key) && t.kind !== 'hold') out.push(`${TODO_TITLES[t.kind]}: ${t.company}`)
   return out

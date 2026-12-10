@@ -12,14 +12,29 @@ object Sheets {
     private val dmy = DateTimeFormatter.ofPattern("dd-MM-yyyy")
     private val dmyShort = DateTimeFormatter.ofPattern("dd-MM-yy")
 
-    private fun visitsByCompany(visits: List<VisitRow>): Map<String, List<VisitRow>> =
-        visits.filter { it.status !in NOT_HELD }.groupBy { it.companyId ?: ("name:" + it.companyName.lowercase()) }
+    private val QUARTERS = mapOf("AMJ" to (4 to 0), "JAS" to (7 to 0), "OND" to (10 to 0), "JFM" to (1 to 1))
+
+    /**
+     * First and last day of the quarter named in the sheet settings, e.g. "Q3 OND (26-27)" -> 1 Oct..31 Dec 2026.
+     * The year is the Indian financial year (April to March). null when the name has no quarter and year.
+     */
+    fun quarterRange(q: String): ClosedRange<LocalDate>? {
+        val m = Regex("\\b(JFM|AMJ|JAS|OND)\\b").find(q.uppercase()) ?: return null
+        val y = Regex("(\\d{2})\\s*-\\s*(\\d{2})").find(q) ?: return null
+        val (month, plus) = QUARTERS.getValue(m.groupValues[1])
+        val start = LocalDate.of(2000 + y.groupValues[1].toInt() + plus, month, 1)
+        return start..start.plusMonths(3).minusDays(1)
+    }
+
+    /** Visits that happened (not cancelled, not still in the future), grouped by company, one per day. */
+    private fun visitsByCompany(visits: List<VisitRow>, today: LocalDate, range: ClosedRange<LocalDate>? = null): Map<String, List<VisitRow>> =
+        visits.filter { it.status !in NOT_HELD && !it.date.isAfter(today) && (range == null || it.date in range) }.groupBy { it.companyId ?: ("name:" + it.companyName.lowercase()) }
             .mapValues { (_, v) -> v.sortedBy { it.date }.distinctBy { it.date } }
 
     private fun keyOf(c: Company) = c.id
 
     /** The key account ("vertical") sheet, same columns as Raj's quarter sheet. */
-    fun vertical(profile: Profile, companies: List<Company>, visits: List<VisitRow>): XSheet {
+    fun vertical(profile: Profile, companies: List<Company>, visits: List<VisitRow>, today: LocalDate): XSheet {
         val q = profile.quarter.ifBlank { "Quarter" }
         val s = XSheet(q, listOf(7.0, 8.0, 20.0, 15.0, 12.0, 14.0, 40.0, 16.0, 40.0, 18.0, 12.0, 24.0, 18.0, 12.0, 14.0, 24.0, 14.0, 24.0, 14.0, 24.0))
         val headers = listOf(
@@ -30,7 +45,8 @@ object Sheets {
             "THIRD MEETING DATE", "ACTION/STATUS",
         )
         s.row(headers.map { txt(it, 1) })
-        val byCo = visitsByCompany(visits)
+        // Meetings of the sheet's quarter only, so a new quarter starts with empty meeting columns.
+        val byCo = visitsByCompany(visits, today, quarterRange(q))
         companies.sortedWith(compareBy<Company>({ it.sr ?: Int.MAX_VALUE }, { it.name.lowercase() }))
             .forEachIndexed { i, c ->
                 val v = byCo[keyOf(c)] ?: emptyList()
@@ -53,7 +69,7 @@ object Sheets {
     }
 
     /** The visit tracker: one row per visited account, up to three visits with contact & designation. */
-    fun tracker(companies: List<Company>, visits: List<VisitRow>): XSheet {
+    fun tracker(companies: List<Company>, visits: List<VisitRow>, today: LocalDate): XSheet {
         val s = XSheet("Visit Tracker", listOf(7.0, 12.0, 36.0, 30.0, 30.0, 30.0, 26.0, 26.0))
         s.row(
             txt("", 1), txt("", 1), txt("", 1),
@@ -67,7 +83,7 @@ object Sheets {
             txt("Opportunity ID To be updated after the 3rd visit, if opp received", 1), txt("Reason", 1),
         )
         val byId = companies.associateBy { it.id }
-        val groups = visitsByCompany(visits).values.sortedBy { it.first().date }
+        val groups = visitsByCompany(visits, today).values.sortedBy { it.first().date }
         groups.forEachIndexed { i, v ->
             val co = v.first().companyId?.let { byId[it] }
             fun cell(n: Int) = v.getOrNull(n)?.let { r ->
