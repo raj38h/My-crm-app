@@ -170,7 +170,7 @@ class SupabaseApi(context: Context) {
         val arr = JSONArray(request("GET", "/rest/v1/profile?select=*"))
         if (arr.length() == 0) return Profile()
         val o = arr.getJSONObject(0)
-        return Profile(o.optString("emp_id"), o.optString("owner_name"), o.optString("quarter"))
+        return Profile(o.optString("emp_id"), o.optString("owner_name"), o.optString("quarter"), o.str("claude_url"))
     }
 
     suspend fun saveProfile(p: Profile) {

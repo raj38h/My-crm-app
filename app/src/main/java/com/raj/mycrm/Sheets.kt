@@ -3,7 +3,7 @@ package com.raj.mycrm
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-data class Profile(val empId: String = "", val ownerName: String = "", val quarter: String = "")
+data class Profile(val empId: String = "", val ownerName: String = "", val quarter: String = "", val claudeUrl: String = "")
 
 data class VisitRow(val date: LocalDate, val companyId: String?, val companyName: String, val stage: String, val contact: String, val designation: String, val status: String = "", val feedback: String = "", val phone: String = "", val department: String = "", val crmEventId: String = "")
 

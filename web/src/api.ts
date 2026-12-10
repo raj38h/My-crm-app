@@ -150,7 +150,7 @@ export async function allVisits(): Promise<VisitRow[]> {
 export async function profile(): Promise<Profile> {
   const arr = await req('GET', '/rest/v1/profile?select=*')
   const o = arr[0] ?? {}
-  return { empId: o.emp_id ?? '', ownerName: o.owner_name ?? '', quarter: o.quarter ?? '' }
+  return { empId: o.emp_id ?? '', ownerName: o.owner_name ?? '', quarter: o.quarter ?? '', claudeUrl: o.claude_url ?? '' }
 }
 
 export async function saveProfile(p: Profile) {

@@ -54,7 +54,7 @@ export interface Visit {
   crmEventId: string
 }
 
-export interface Profile { empId: string; ownerName: string; quarter: string }
+export interface Profile { empId: string; ownerName: string; quarter: string; claudeUrl?: string }
 
 export interface VisitRow {
   date: string // yyyy-mm-dd

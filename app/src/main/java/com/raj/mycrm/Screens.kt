@@ -1325,6 +1325,21 @@ fun AssistantScreen(state: AppState) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             ) { Text("Sync CRM now") }
             if (todos.isEmpty() && state.rowsLoaded && !state.busy) EmptyState("All done", "Nothing waiting in the CRM.")
+            if (state.syncUrl != null) {
+                AlertDialog(
+                    onDismissRequest = { state.syncUrl = null },
+                    confirmButton = { TextButton(onClick = { state.openSyncChat() }) { Text("Open CRM chat") } },
+                    dismissButton = { TextButton(onClick = { state.syncUrl = null }) { Text("Close") } },
+                    title = { Text("Sync CRM now") },
+                    text = {
+                        Text(
+                            "1. Copied \"Sync CRM now\".\n" +
+                                "2. Open your CRM chat in Claude, paste it in the message box and press Send.\n" +
+                                "3. Claude adds the data in your Chrome. Keep the PC and Chrome on."
+                        )
+                    },
+                )
+            }
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
