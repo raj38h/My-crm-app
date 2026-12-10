@@ -92,7 +92,8 @@ object Assistant {
                     if (c.rawDataNo.isNotBlank()) "Raw Data ${c.rawDataNo}" else "Raw Data sent")
                 "Raw Data pending" -> {
                     val missing = rawDataMissing(c, people)
-                    out += if (missing.isEmpty()) Todo("raw|${c.id}", TodoKind.RawData, c.name, c.id, "Ready to file")
+                    out += if (missing.isEmpty()) Todo("raw|${c.id}", TodoKind.RawData, c.name, c.id,
+                        rawDataLookup(c).let { if (it.isEmpty()) "Ready to file" else "Ready · Claude fills " + it.joinToString(", ") })
                     else Todo("raw|${c.id}", TodoKind.Missing, c.name, c.id, "Needs " + missing.joinToString(", "))
                 }
             }

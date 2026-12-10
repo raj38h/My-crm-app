@@ -1,4 +1,4 @@
-import { ASSISTANT_START, NOT_HELD, dmyShort, emailProblem, rawDataMissing, rawDataState, type Company, type Contact, type VisitRow } from './model.ts'
+import { ASSISTANT_START, NOT_HELD, dmyShort, emailProblem, rawDataLookup, rawDataMissing, rawDataState, type Company, type Contact, type VisitRow } from './model.ts'
 
 /** One thing the CRM assistant (Claude) or Raj still has to do. Same logic as Assistant.kt in the phone app. */
 export interface Todo {
@@ -73,10 +73,16 @@ export function assistantTodos(companies: Company[], contacts: Contact[], visits
       const missing = rawDataMissing(c, people)
       out.push(missing.length
         ? { key: `raw|${c.id}`, kind: 'missing', company: c.name, companyId: c.id, detail: 'Needs ' + missing.join(', ') }
-        : { key: `raw|${c.id}`, kind: 'rawdata', company: c.name, companyId: c.id, detail: 'Ready to file' })
+        : { key: `raw|${c.id}`, kind: 'rawdata', company: c.name, companyId: c.id, detail: lookupNote(c) })
     }
   }
   return out
+}
+
+/** "Ready to file", plus the company details Claude will look up while filing. */
+function lookupNote(c: Company): string {
+  const look = rawDataLookup(c)
+  return look.length ? 'Ready · Claude fills ' + look.join(', ') : 'Ready to file'
 }
 
 /** What the last check remembered: enough to tell what is new and what got done. */

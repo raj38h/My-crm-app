@@ -40,9 +40,9 @@ class AssistantTest {
         )
         assertEquals("21-11-26 · FOLLOWUP", t[3].detail)
         assertEquals("New Guy · no email", t[5].detail)
-        assertTrue(t[6].detail.contains("CIN or GST"))
         assertTrue(t[6].detail.contains("company email"))
-        assertTrue(t[6].detail.contains("annual revenue"))
+        assertTrue(!t[6].detail.contains("annual revenue"))
+        assertEquals("Ready to file", t[8].detail)
     }
 
     private val prev = listOf(TodoSeen("event|a|2026-12-09", TodoKind.Event, "Alpha"), TodoSeen("approval|c", TodoKind.Approval, "Gamma"))
@@ -71,5 +71,14 @@ class AssistantTest {
         assertEquals(ContactChange("k", mapOf("phone" to "98")), contactChange(v, listOf(known)))
         assertEquals(null, contactChange(v.copy(contactPhone = ""), listOf(known)))
         assertEquals(null, contactChange(v.copy(contactName = " "), emptyList()))
+    }
+
+    @Test
+    fun lookupDoesNotBlock() {
+        val bare = Company("e", "Echo", city = "Verna")
+        val t = Assistant.todos(listOf(bare), listOf(Contact("p5", "e", "E", "IT HEAD", "1", "e@echo.in")), emptyList(), LocalDate.parse("2026-12-10")).single()
+        assertEquals(TodoKind.RawData, t.kind)
+        assertTrue(t.detail.startsWith("Ready · Claude fills CIN or GST, industry"))
+        assertTrue(!t.detail.contains("city"))
     }
 }
