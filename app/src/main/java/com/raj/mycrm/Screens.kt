@@ -1097,16 +1097,27 @@ fun ReviewScreen(state: AppState) {
             }
         },
         bottomBar = {
-            Button(
-                onClick = { state.saveAndShare() },
-                enabled = !state.busy && state.finalText.isNotBlank(),
-                shape = pill,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1FA855)),
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp).height(56.dp),
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, null)
-                Spacer(Modifier.width(10.dp))
-                Text("Save & send on WhatsApp", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(
+                    onClick = { state.saveOnly() },
+                    enabled = !state.busy,
+                    shape = pill,
+                    modifier = Modifier.height(56.dp),
+                ) { Text("Save only") }
+                Button(
+                    onClick = { state.saveAndShare() },
+                    enabled = !state.busy && state.finalText.isNotBlank(),
+                    shape = pill,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1FA855)),
+                    modifier = Modifier.weight(1f).height(56.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Save & send", style = MaterialTheme.typography.titleMedium)
+                }
             }
         },
     ) { pad ->

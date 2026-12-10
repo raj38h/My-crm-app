@@ -255,6 +255,15 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         shareToWhatsApp(text)
     }
 
+    /** Saves without opening WhatsApp, e.g. for back-dated visits. */
+    fun saveOnly() = task {
+        api.savePlan(date.toString(), visits.toList())
+        val list = api.companies()
+        companies.clear(); companies.addAll(list)
+        savedCount = visits.size
+        toast(if (reviewingReport) "Report saved" else "Plan saved for ${date.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy"))}")
+    }
+
     fun copy(text: String = reportText()) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("Today's Plan", text))
