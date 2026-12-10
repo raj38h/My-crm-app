@@ -70,9 +70,24 @@ class SupabaseApi(context: Context) {
     }
 
     suspend fun contacts(): List<Contact> {
-        val res = request("GET", "/rest/v1/contacts?select=id,company_id,name,designation,phone&order=name.asc")
+        val res = request("GET", "/rest/v1/contacts?select=id,company_id,name,designation,phone,email&order=name.asc")
         val arr = JSONArray(res)
         return (0 until arr.length()).map { Contact.fromJson(arr.getJSONObject(it)) }
+    }
+
+    suspend fun saveContact(c: Contact, isNew: Boolean) {
+        val o = JSONObject()
+            .put("company_id", c.companyId ?: JSONObject.NULL)
+            .put("name", c.name.trim())
+            .put("designation", c.designation.trim())
+            .put("phone", c.phone.trim())
+            .put("email", c.email.trim())
+        if (isNew) request("POST", "/rest/v1/contacts", o.toString())
+        else request("PATCH", "/rest/v1/contacts?id=eq.${c.id}", o.toString())
+    }
+
+    suspend fun deleteContact(id: String) {
+        request("DELETE", "/rest/v1/contacts?id=eq.$id")
     }
 
     suspend fun saveCompany(c: Company, isNew: Boolean) {

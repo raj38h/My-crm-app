@@ -74,6 +74,7 @@ data class Contact(
     val name: String,
     val designation: String,
     val phone: String,
+    val email: String = "",
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Contact(
@@ -82,6 +83,7 @@ data class Contact(
             name = o.optString("name"),
             designation = o.optString("designation"),
             phone = o.optString("phone"),
+            email = o.optString("email"),
         )
     }
 }

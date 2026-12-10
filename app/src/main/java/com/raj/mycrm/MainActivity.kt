@@ -26,7 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-enum class Screen { Login, Plan, Details, Review, Companies }
+enum class Screen { Login, Plan, Details, Review, Companies, Contacts }
 
 /** All app state in one place, so the screens stay simple. */
 class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private val context: Context) {
@@ -88,6 +88,13 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         val people = try { api.contacts() } catch (e: ApiException) { emptyList() }
         contacts.clear(); contacts.addAll(people)
     }
+
+    fun reloadContacts() = task {
+        val people = api.contacts()
+        contacts.clear(); contacts.addAll(people)
+    }
+
+    fun companyName(id: String?) = companies.firstOrNull { it.id == id }?.name ?: ""
 
     fun reloadCompanies() = task {
         val list = api.companies()
@@ -188,9 +195,8 @@ fun App(api: SupabaseApi) {
 
     when (state.screen) {
         Screen.Login -> LoginScreen(state)
-        Screen.Plan -> PlanScreen(state)
         Screen.Details -> DetailsScreen(state)
         Screen.Review -> ReviewScreen(state)
-        Screen.Companies -> CompaniesScreen(state)
+        Screen.Plan, Screen.Companies, Screen.Contacts -> TabsShell(state)
     }
 }

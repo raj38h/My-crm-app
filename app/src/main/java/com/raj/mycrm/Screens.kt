@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -68,6 +73,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -131,12 +139,13 @@ private fun HeroIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** Plain top bar for inner screens: back button, title and an optional subtitle. */
 @Composable
-private fun InnerBar(title: String, subtitle: String? = null, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+private fun InnerBar(title: String, subtitle: String? = null, onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        else Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = LocalExtra.current.muted)
@@ -317,13 +326,14 @@ fun PlanScreen(state: AppState) {
     val exact = state.companies.any { it.name.equals(query.trim(), ignoreCase = true) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             AnimatedVisibility(state.visits.isNotEmpty()) {
                 Button(
                     onClick = { state.screen = Screen.Details },
                     shape = pill,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(56.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp),
                 ) {
                     Text("Continue with ${state.visits.size} visit${if (state.visits.size == 1) "" else "s"}", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.width(8.dp))
@@ -664,9 +674,10 @@ fun CompaniesScreen(state: AppState) {
     val filtered = state.companies.filter { it.name.contains(query.trim(), ignoreCase = true) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            InnerBar("Companies", "${state.companies.size} saved", onBack = { state.screen = Screen.Plan }) {
+            InnerBar("Companies", "${state.companies.size} saved", onBack = null) {
                 IconButton(onClick = { pasting = true }) { Icon(Icons.Filled.ContentPaste, "Paste list") }
             }
         },
@@ -707,7 +718,8 @@ fun CompaniesScreen(state: AppState) {
                                 Text(c.name, style = MaterialTheme.typography.titleSmall)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     TypeTag(c.customerType)
-                                    val sub = listOf(c.contactName, c.designation).filter { it.isNotBlank() }.joinToString(" · ")
+                                    val n = state.contactsFor(c.id).size
+                            val sub = listOf(c.contactName, if (n > 1) "$n contacts" else "").filter { it.isNotBlank() }.joinToString(" · ")
                                     if (sub.isNotBlank()) {
                                         Spacer(Modifier.width(6.dp))
                                         Text(sub, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1)
@@ -855,4 +867,213 @@ fun ReviewScreen(state: AppState) {
             )
         }
     }
+}
+
+// ---------------- Tabs: Plan / Companies / Contacts ----------------
+
+@Composable
+fun TabsShell(state: AppState) {
+    val x = LocalExtra.current
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                listOf(
+                    Triple(Screen.Plan, "Plan", Icons.Filled.EventNote),
+                    Triple(Screen.Companies, "Companies", Icons.Filled.Business),
+                    Triple(Screen.Contacts, "Contacts", Icons.Filled.Contacts),
+                ).forEach { (screen, label, icon) ->
+                    NavigationBarItem(
+                        selected = state.screen == screen,
+                        onClick = { state.screen = screen },
+                        icon = { Icon(icon, null) },
+                        label = { Text(label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = x.primarySoft,
+                        ),
+                    )
+                }
+            }
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (state.screen) {
+                Screen.Companies -> CompaniesScreen(state)
+                Screen.Contacts -> ContactsScreen(state)
+                else -> PlanScreen(state)
+            }
+        }
+    }
+}
+
+// ---------------- Contacts ----------------
+
+@Composable
+fun ContactsScreen(state: AppState) {
+    val x = LocalExtra.current
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<Contact?>(null) }
+    var isNew by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Contact?>(null) }
+    val q = query.trim()
+    val filtered = state.contacts.filter {
+        q.isEmpty() || it.name.contains(q, true) || it.designation.contains(q, true) ||
+            state.companyName(it.companyId).contains(q, true) || it.phone.contains(q)
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { InnerBar("Contacts", "${state.contacts.size} people", onBack = null) },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { isNew = true; editing = Contact("", null, "", "", "") },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                shape = CircleShape,
+            ) { Icon(Icons.Filled.Add, "Add contact") }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Busy(state)
+            AppField(
+                query, { query = it }, "Search name, company, phone", leading = Icons.Filled.Search,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.contacts.isEmpty() && !state.busy) item {
+                    EmptyState("No contacts yet", "Tap + to add a contact to one of your companies.")
+                }
+                items(filtered, key = { it.id }) { c ->
+                    Surface(
+                        onClick = { isNew = false; editing = c },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, x.border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Initials(c.name)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(c.name, style = MaterialTheme.typography.titleSmall)
+                                if (c.designation.isNotBlank()) Text(c.designation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                val co = state.companyName(c.companyId)
+                                if (co.isNotBlank()) Text(co, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (c.phone.isNotBlank()) {
+                                IconButton(onClick = {
+                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:${c.phone}")))
+                                }) { Icon(Icons.Filled.Call, "Call", tint = MaterialTheme.colorScheme.primary) }
+                                IconButton(onClick = {
+                                    val digits = c.phone.filter { it.isDigit() }
+                                    try {
+                                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$digits")))
+                                    } catch (_: Exception) { }
+                                }) { Icon(Icons.AutoMirrored.Filled.Chat, "WhatsApp", tint = Color(0xFF1FA855)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editing?.let { start ->
+        var c by remember(start) { mutableStateOf(start) }
+        var picking by remember(start) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(if (isNew) "Add contact" else "Edit contact") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppField(c.name, { c = c.copy(name = it) }, "Name")
+                    AppField(c.designation, { c = c.copy(designation = it) }, "Designation")
+                    OutlinedButton(
+                        onClick = { picking = true },
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, x.border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Business, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(state.companyName(c.companyId).ifBlank { "Choose company" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    AppField(c.phone, { c = c.copy(phone = it) }, "Phone", keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                    AppField(c.email, { c = c.copy(email = it) }, "Email", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+                    if (!isNew) TextButton(onClick = { deleting = start; editing = null }) {
+                        Text("Delete contact", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = c.name.isNotBlank(),
+                    onClick = {
+                        val toSave = c
+                        val creating = isNew
+                        editing = null
+                        state.task {
+                            state.api.saveContact(toSave, creating)
+                            val people = state.api.contacts()
+                            state.contacts.clear(); state.contacts.addAll(people)
+                        }
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+        )
+        if (picking) CompanyPicker(state, onPick = { c = c.copy(companyId = it.id); picking = false }, onDismiss = { picking = false })
+    }
+
+    deleting?.let { c ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete ${c.name}?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    state.task {
+                        state.api.deleteContact(c.id)
+                        state.contacts.removeAll { it.id == c.id }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun CompanyPicker(state: AppState, onPick: (Company) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val list = state.companies.filter { it.name.contains(query.trim(), true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose company") },
+        text = {
+            Column {
+                AppField(query, { query = it }, "Search", leading = Icons.Filled.Search)
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(list, key = { it.id }) { co ->
+                        Text(
+                            co.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.fillMaxWidth().clickable { onPick(co) }.padding(vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
