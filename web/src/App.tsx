@@ -8,8 +8,9 @@ import { planText, reportText } from './report.ts'
 import { TODO_KINDS, TODO_TITLES, assistantTodos, todoChanges, type Todo, type TodoSeen } from './assistant.ts'
 import { trackerSheet, verticalSheet } from './sheets.ts'
 import { buildXlsx } from './xlsx.ts'
+import { PLACEHOLDERS, fillTemplate, gmailUrl, mailtoUrl, type EmailContext, type EmailTemplate } from './email.ts'
 
-type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts' | 'assistant'
+type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts' | 'templates' | 'assistant'
 
 const APK_URL = 'https://github.com/raj38h/My-crm-app/releases/latest'
 const SYNC_TEXT = 'Sync CRM now'
@@ -60,6 +61,8 @@ export default function App() {
   const [toast, setToast] = useState('')
   const [review, setReview] = useState<null | { kind: 'plan' | 'report'; text: string }>(null)
   const [allRows, setAllRows] = useState<VisitRow[] | null>(null)
+  const [templates, setTemplates] = useState<EmailTemplate[]>([])
+  const [emailing, setEmailing] = useState<null | { to: string; ctx: EmailContext }>(null)
 
   const say = useCallback((msg: string) => {
     setToast(msg)
@@ -78,13 +81,15 @@ export default function App() {
   const reloadContacts = useCallback(() => run(async () => { setContacts(await api.contacts()); setContactsLoaded(true) }), [run])
 
   const reloadVisits = useCallback(() => run(async () => setAllRows(await api.allVisits())), [run])
+  const reloadTemplates = useCallback(() => run(async () => setTemplates(await api.templates())), [run])
 
   useEffect(() => {
     if (!signedIn) return
     reloadCompanies()
     reloadContacts()
     reloadVisits()
-  }, [signedIn, reloadCompanies, reloadContacts, reloadVisits])
+    reloadTemplates()
+  }, [signedIn, reloadCompanies, reloadContacts, reloadVisits, reloadTemplates])
 
   // On a new day, a page still showing yesterday moves to today, so the morning plan isn't saved over yesterday's.
   useEffect(() => {
@@ -184,7 +189,7 @@ export default function App() {
           <div className="hero-top">
             <div className="brand"><img src="/icon.svg" alt="" /> Visit Plan</div>
             <nav className="tabs">
-              {([['plan', "Today's Plan"], ['report', 'Day report'], ['history', 'History'], ['companies', 'Companies'], ['contacts', 'Contacts'], ['assistant', 'Assistant']] as [Tab, string][])
+              {([['plan', "Today's Plan"], ['report', 'Day report'], ['history', 'History'], ['companies', 'Companies'], ['contacts', 'Contacts'], ['templates', 'Templates'], ['assistant', 'Assistant']] as [Tab, string][])
                 .map(([t, label]) => (
                   <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
                     {label}{t === 'assistant' && todos.length > 0 && <span className="count">{todos.length}</span>}
@@ -232,6 +237,10 @@ export default function App() {
           <ReportView
             rows={reportRows} setRows={setReport} contactsFor={contactsFor} accountNo={accountNo}
             goPlan={() => setTab('plan')}
+            onEmail={v => setEmailing({
+              to: v.contactEmail,
+              ctx: { name: v.contactName, company: v.companyName, designation: v.designation, date, stage: v.visitStage },
+            })}
             onReview={() => setReview({ kind: 'report', text: reportText(date, reportRows, accountNo) })}
           />
         )}
@@ -242,7 +251,14 @@ export default function App() {
           />
         )}
         {tab === 'companies' && <CompaniesView companies={companies} contacts={contacts} reload={reloadCompanies} run={run} say={say} />}
-        {tab === 'contacts' && <ContactsView contacts={contacts} companies={companies} reload={reloadContacts} run={run} />}
+        {tab === 'contacts' && (
+          <ContactsView contacts={contacts} companies={companies} reload={reloadContacts} run={run}
+            onEmail={c => setEmailing({
+              to: c.email,
+              ctx: { name: c.name, company: companies.find(x => x.id === c.companyId)?.name ?? '', designation: c.designation, date: todayIso(), stage: '' },
+            })} />
+        )}
+        {tab === 'templates' && <TemplatesView templates={templates} reload={reloadTemplates} run={run} />}
         {tab === 'assistant' && (
           <AssistantView todos={todos} loaded={allRows !== null} say={say} onRefresh={() => { reloadCompanies(); reloadContacts(); reloadVisits() }} />
         )}
@@ -266,6 +282,10 @@ export default function App() {
             </button>
           </div>
         </Modal>
+      )}
+      {emailing && (
+        <EmailModal to={emailing.to} ctx={emailing.ctx} templates={templates} onClose={() => setEmailing(null)}
+          goTemplates={() => { setEmailing(null); setTab('templates') }} say={say} />
       )}
       {toast && <div className="toast">{toast}</div>}
     </div>
@@ -404,7 +424,7 @@ function PlanView(p: {
 
 function ReportView(p: {
   rows: Visit[]; setRows: (f: (v: Visit[]) => Visit[]) => void; contactsFor: (id: string | null) => Contact[]
-  accountNo: (id: string | null) => string; goPlan: () => void; onReview: () => void
+  accountNo: (id: string | null) => string; goPlan: () => void; onReview: () => void; onEmail: (v: Visit) => void
 }) {
   const update = (i: number, v: Visit) => p.setRows(() => p.rows.map((x, j) => (j === i ? v : x)))
   if (!p.rows.length) return (
@@ -427,6 +447,7 @@ function ReportView(p: {
                 <div className="name">{v.companyName}</div>
                 <div className="sub">{[v.customerType, v.visitStage].filter(Boolean).join(' · ')}</div>
               </div>
+              <button className="btn soft" title="Email this customer from a template" onClick={() => p.onEmail(v)}>✉ Email</button>
             </div>
             <Field label="Visit status">
               <div className="chips">{VISIT_STATUSES.map(s =>
@@ -708,7 +729,7 @@ function CompanyForm({ initial, contacts, onSave, onCancel, onDelete }: { initia
 
 // ---------------- Contacts ----------------
 
-function ContactsView(p: { contacts: Contact[]; companies: Company[]; reload: () => void; run: (f: () => Promise<void>) => Promise<void> }) {
+function ContactsView(p: { contacts: Contact[]; companies: Company[]; reload: () => void; run: (f: () => Promise<void>) => Promise<void>; onEmail: (c: Contact) => void }) {
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<null | { c: Contact; isNew: boolean }>(null)
   const coName = (id: string | null) => p.companies.find(c => c.id === id)?.name ?? ''
@@ -734,7 +755,7 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; reload: ()
             <div className="row gap" onClick={e => e.stopPropagation()}>
               {c.phone && <a className="chip" href={`tel:${c.phone}`}>📞 {c.phone}</a>}
               {c.phone && <a className="chip" target="_blank" rel="noopener" href={`https://wa.me/${c.phone.replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}`}>WhatsApp</a>}
-              {c.email && <a className="chip" href={`mailto:${c.email}`}>✉ {c.email}</a>}
+              {c.email && <button className="chip" title="Email from a template" onClick={() => p.onEmail(c)}>✉ {c.email}</button>}
             </div>
           </div>
         ))}
@@ -782,6 +803,100 @@ function ContactForm({ initial, companies, onSave, onCancel, onDelete }: {
         <button className="btn primary" disabled={!c.name.trim() || !!emailProblem(c.email)} onClick={() => onSave(c)}>Save</button>
       </div>
     </>
+  )
+}
+
+// ---------------- Email templates ----------------
+
+function TemplatesView(p: { templates: EmailTemplate[]; reload: () => void; run: (f: () => Promise<void>) => Promise<void> }) {
+  const [edit, setEdit] = useState<null | { t: EmailTemplate; isNew: boolean }>(null)
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Email templates <span className="muted">· {p.templates.length}</span></h2>
+        <button className="btn primary" onClick={() => setEdit({ t: { id: '', name: '', subject: '', body: '' }, isNew: true })}>+ Add template</button>
+      </div>
+      <p className="muted">Write a template once, e.g. Introduction or Follow-up. After a visit, tap ✉ Email on the day report or on a contact, pick a template, and Gmail opens with it filled in.</p>
+      {!p.templates.length && <div className="empty big">No templates yet. Add your first one.</div>}
+      <div className="cards two">
+        {p.templates.map(t => (
+          <div className="card contact" key={t.id} onClick={() => setEdit({ t, isNew: false })}>
+            <div className="name">{t.name}</div>
+            <div className="sub strong">{t.subject}</div>
+            <div className="sub clamp">{t.body}</div>
+          </div>
+        ))}
+      </div>
+      {edit && (
+        <Modal title={edit.isNew ? 'Add template' : 'Edit template'} onClose={() => setEdit(null)} wide>
+          <TemplateForm initial={edit.t} onCancel={() => setEdit(null)}
+            onDelete={edit.isNew ? undefined : () => {
+              if (!confirm(`Delete the ${edit.t.name} template?`)) return
+              p.run(async () => { await api.deleteTemplate(edit.t.id); setEdit(null); p.reload() })
+            }}
+            onSave={t => p.run(async () => { await api.saveTemplate(t, edit.isNew); setEdit(null); p.reload() })} />
+        </Modal>
+      )}
+    </section>
+  )
+}
+
+function TemplateForm({ initial, onSave, onCancel, onDelete }: { initial: EmailTemplate; onSave: (t: EmailTemplate) => void; onCancel: () => void; onDelete?: () => void }) {
+  const [t, setT] = useState(initial)
+  return (
+    <>
+      <Field label="Template name"><input className="input" placeholder="e.g. Introduction" value={t.name} onChange={e => setT({ ...t, name: e.target.value })} /></Field>
+      <Field label="Subject"><input className="input" value={t.subject} onChange={e => setT({ ...t, subject: e.target.value })} /></Field>
+      <Field label="Message"><textarea className="input area tall" value={t.body} onChange={e => setT({ ...t, body: e.target.value })} /></Field>
+      <p className="muted">Blanks filled in for you: {PLACEHOLDERS.join(' ')}. Your Gmail signature is added by Gmail.</p>
+      <div className="row gap end">
+        {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}
+        <span className="grow" />
+        <button className="btn soft" onClick={onCancel}>Cancel</button>
+        <button className="btn primary" disabled={!t.name.trim()} onClick={() => onSave(t)}>Save</button>
+      </div>
+    </>
+  )
+}
+
+const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+
+function EmailModal({ to: to0, ctx, templates, onClose, goTemplates, say }: {
+  to: string; ctx: EmailContext; templates: EmailTemplate[]; onClose: () => void; goTemplates: () => void; say: (s: string) => void
+}) {
+  const [picked, setPicked] = useState('')
+  const [to, setTo] = useState(to0)
+  const [subject, setSubject] = useState('')
+  const [body, setBody] = useState('')
+  const pick = (t: EmailTemplate) => { setPicked(t.id); setSubject(fillTemplate(t.subject, ctx)); setBody(fillTemplate(t.body, ctx)) }
+  const open = () => {
+    if (isPhone()) window.location.href = mailtoUrl(to, subject, body)
+    else window.open(gmailUrl(to, subject, body), '_blank', 'noopener')
+    onClose()
+  }
+  return (
+    <Modal title={`Email ${ctx.company || ctx.name}`} onClose={onClose} wide>
+      {!templates.length ? (
+        <div className="empty">No templates yet. <button className="link" onClick={goTemplates}>Add a template</button></div>
+      ) : (
+        <>
+          <Field label="Template">
+            <div className="chips">{templates.map(t =>
+              <button key={t.id} className={'chip' + (picked === t.id ? ' sel' : '')} onClick={() => pick(t)}>{t.name}</button>)}
+            </div>
+          </Field>
+          <Field label="To"><input className="input" type="email" value={to} onChange={e => setTo(e.target.value.trim())} /></Field>
+          {!to && <p className="warn-text">No email for this contact yet. Type it here.</p>}
+          <Field label="Subject"><input className="input" value={subject} onChange={e => setSubject(e.target.value)} /></Field>
+          <Field label="Message"><textarea className="input area tall" value={body} onChange={e => setBody(e.target.value)} /></Field>
+          <p className="muted">Check it, then press Send in Gmail.</p>
+          <div className="row gap end">
+            <button className="btn soft" disabled={!body} onClick={() => { navigator.clipboard.writeText(body); say('Copied') }}>Copy</button>
+            <button className="btn primary" disabled={!picked || !to} onClick={open}>Open in Gmail</button>
+          </div>
+        </>
+      )}
+    </Modal>
   )
 }
 

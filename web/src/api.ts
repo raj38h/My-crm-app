@@ -2,6 +2,7 @@ import {
   companyFromJson, contactChange, contactFromJson, visitFromJson, visitToJson,
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
+import type { EmailTemplate } from './email.ts'
 
 const BASE = 'https://xngisheppihkqfvtarxw.supabase.co'
 // Publishable (public) key, same one the Android app ships with.
@@ -220,3 +221,16 @@ export async function savePlan(date: string, visits: Visit[]) {
     }
   }
 }
+
+export async function templates(): Promise<EmailTemplate[]> {
+  return (await req('GET', '/rest/v1/email_templates?select=id,name,subject,body&order=created_at.asc'))
+    .map((o: any) => ({ id: o.id, name: o.name ?? '', subject: o.subject ?? '', body: o.body ?? '' }))
+}
+
+export async function saveTemplate(t: EmailTemplate, isNew: boolean) {
+  const o = { name: t.name.trim(), subject: t.subject.trim(), body: t.body }
+  if (isNew) await req('POST', '/rest/v1/email_templates', o)
+  else await req('PATCH', `/rest/v1/email_templates?id=eq.${t.id}`, o)
+}
+
+export async function deleteTemplate(id: string) { await req('DELETE', `/rest/v1/email_templates?id=eq.${id}`) }

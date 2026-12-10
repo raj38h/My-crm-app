@@ -31,7 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Report, History, Assistant }
+enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Templates, Report, History, Assistant }
 
 /** All app state in one place, so the screens stay simple. */
 class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private val context: Context) {
@@ -202,6 +202,48 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         val people = try { api.contacts() } catch (e: ApiException) { emptyList() }
         contacts.clear(); contacts.addAll(people)
         refreshRows()
+        val list2 = try { api.templates() } catch (e: ApiException) { emptyList() }
+        templates.clear(); templates.addAll(list2)
+    }
+
+    // ---------- Email templates ----------
+
+    val templates = mutableStateListOf<EmailTemplate>()
+
+    /** The email being checked before Gmail opens; null when the dialog is closed. */
+    var emailDraft by mutableStateOf<EmailDraft?>(null)
+
+    fun reloadTemplates() = task {
+        val list = api.templates()
+        templates.clear(); templates.addAll(list)
+    }
+
+    fun emailVisit(v: Visit) {
+        emailDraft = EmailDraft(v.contactEmail, EmailContext(v.contactName, v.companyName, v.designation, date, v.visitStage))
+    }
+
+    fun emailContact(c: Contact) {
+        emailDraft = EmailDraft(c.email, EmailContext(c.name, companyName(c.companyId), c.designation, LocalDate.now()))
+    }
+
+    /** Opens Gmail (or another mail app if Gmail isn't there) with To, subject and message filled in. Raj presses Send. */
+    fun openGmail(to: String, subject: String, body: String) {
+        emailDraft = null
+        val uri = android.net.Uri.parse("mailto:" + android.net.Uri.encode(to.trim(), "@"))
+        val base = Intent(Intent.ACTION_SENDTO, uri)
+            .putExtra(Intent.EXTRA_EMAIL, arrayOf(to.trim()))
+            .putExtra(Intent.EXTRA_SUBJECT, subject)
+            .putExtra(Intent.EXTRA_TEXT, body)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(Intent(base).setPackage("com.google.android.gm"))
+        } catch (_: ActivityNotFoundException) {
+            try {
+                context.startActivity(Intent.createChooser(base, "Send email").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: ActivityNotFoundException) {
+                toast("No email app found")
+            }
+        }
     }
 
     fun reloadContacts() = task {
@@ -451,6 +493,7 @@ fun App(api: SupabaseApi, openAssistant: Boolean = false, onState: (AppState) ->
         Screen.Review -> ReviewScreen(state)
         Screen.Report -> ReportScreen(state)
         Screen.History -> HistoryScreen(state)
-        Screen.Plan, Screen.Companies, Screen.Contacts, Screen.Assistant -> TabsShell(state)
+        Screen.Plan, Screen.Companies, Screen.Contacts, Screen.Templates, Screen.Assistant -> TabsShell(state)
     }
+    state.emailDraft?.let { EmailDialog(state, it) }
 }

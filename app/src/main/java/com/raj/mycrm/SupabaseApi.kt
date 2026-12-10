@@ -108,6 +108,24 @@ class SupabaseApi(context: Context) {
         request("DELETE", "/rest/v1/contacts?id=eq.$id")
     }
 
+    suspend fun templates(): List<EmailTemplate> {
+        val arr = JSONArray(request("GET", "/rest/v1/email_templates?select=id,name,subject,body&order=created_at.asc"))
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            EmailTemplate(o.str("id"), o.str("name"), o.str("subject"), o.str("body"))
+        }
+    }
+
+    suspend fun saveTemplate(t: EmailTemplate, isNew: Boolean) {
+        val o = JSONObject().put("name", t.name.trim()).put("subject", t.subject.trim()).put("body", t.body)
+        if (isNew) request("POST", "/rest/v1/email_templates", o.toString())
+        else request("PATCH", "/rest/v1/email_templates?id=eq.${t.id}", o.toString())
+    }
+
+    suspend fun deleteTemplate(id: String) {
+        request("DELETE", "/rest/v1/email_templates?id=eq.$id")
+    }
+
     suspend fun saveCompany(c: Company, isNew: Boolean) {
         val o = JSONObject()
             .put("name", c.name.trim())

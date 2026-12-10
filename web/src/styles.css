@@ -146,3 +146,5 @@ a.btn { text-decoration: none; display: inline-block; }
 .tabs .count { margin-left: 6px; background: #f2b84b; color: #1d2b3a; border-radius: 999px; padding: 1px 7px; font-size: .75rem; }
 .todo-head { display: flex; align-items: center; gap: 8px; margin: 20px 0 10px; font-size: 1rem; }
 .steps { margin: 0 0 16px; padding-left: 20px; line-height: 1.7; }
+.area.tall { min-height: 220px; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
