@@ -3,9 +3,9 @@ name: Build APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['web/**', '.github/workflows/web.yml']
+    paths-ignore: ['web/**']
   pull_request:
-    paths-ignore: ['web/**', '.github/workflows/web.yml']
+    paths-ignore: ['web/**']
   workflow_dispatch:
 
 jobs:
