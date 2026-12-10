@@ -840,6 +840,8 @@ fun CompaniesScreen(state: AppState) {
                                 label = { Text(t.lowercase().replaceFirstChar { it.uppercase() }) }, shape = pill)
                         }
                     }
+                    AppField(c.employees?.toString() ?: "", { t -> c = c.copy(employees = t.filter { it.isDigit() }.take(7).toIntOrNull()) }, "Number of employees",
+                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
                     AppField(c.website, { c = c.copy(website = it) }, "Website", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
                     AppField(c.city, { c = c.copy(city = it) }, "City",
                         keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))

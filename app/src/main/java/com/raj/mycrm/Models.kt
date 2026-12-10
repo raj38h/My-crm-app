@@ -192,6 +192,7 @@ fun rawDataMissing(c: Company, contacts: List<Contact>): List<String> {
     if (c.cin.isBlank() && c.gstin.isBlank()) out += "CIN or GST"
     if (contacts.none { it.email.isNotBlank() && emailProblem(it.email) == null }) out += "contact with company email"
     if (c.industry.isBlank()) out += "industry"
+    if ((c.employees ?: 0) <= 0) out += "number of employees"
     if (c.city.isBlank()) out += "city"
     if (c.pincode.isBlank()) out += "PIN code"
     return out

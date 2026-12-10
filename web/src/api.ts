@@ -125,7 +125,7 @@ export async function saveCompany(c: Company, isNew: boolean) {
     name: c.name.trim(), customer_type: c.customerType, contact_name: c.contactName.trim(), designation: c.designation.trim(),
     consultant: c.consultant.trim(), crm_account_no: c.crmAccountNo.trim().toUpperCase() || null, industry: c.industry.trim(),
     sub_industry: c.subIndustry.trim(), cin: c.cin.trim().toUpperCase(), gstin: c.gstin.trim().toUpperCase(),
-    website: c.website.trim(), ownership: c.ownership, city: c.city.trim().toUpperCase(), pincode: c.pincode.trim(),
+    website: c.website.trim(), ownership: c.ownership, city: c.city.trim().toUpperCase(), pincode: c.pincode.trim(), employees: c.employees,
   }
   if (isNew) await req('POST', '/rest/v1/companies', o)
   else await req('PATCH', `/rest/v1/companies?id=eq.${c.id}`, o)

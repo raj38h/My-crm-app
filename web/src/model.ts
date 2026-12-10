@@ -175,6 +175,7 @@ export function rawDataMissing(c: Company, contacts: Contact[]): string[] {
   if (!c.cin.trim() && !c.gstin.trim()) out.push('CIN or GST')
   if (!contacts.some(p => p.email.trim() && !emailProblem(p.email))) out.push('contact with company email')
   if (!c.industry.trim()) out.push('industry')
+  if (!c.employees || c.employees <= 0) out.push('number of employees')
   if (!c.city.trim()) out.push('city')
   if (!c.pincode.trim()) out.push('PIN code')
   return out

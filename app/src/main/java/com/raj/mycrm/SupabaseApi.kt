@@ -125,6 +125,7 @@ class SupabaseApi(context: Context) {
             .put("ownership", c.ownership)
             .put("city", c.city.trim().uppercase())
             .put("pincode", c.pincode.trim())
+            .put("employees", c.employees ?: JSONObject.NULL)
         if (isNew) request("POST", "/rest/v1/companies", o.toString())
         else request("PATCH", "/rest/v1/companies?id=eq.${c.id}", o.toString())
     }

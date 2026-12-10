@@ -565,6 +565,7 @@ function CompanyForm({ initial, contacts, onSave, onCancel, onDelete }: { initia
           <button key={t} className={'chip' + (c.ownership === t ? ' sel' : '')} onClick={() => setC({ ...c, ownership: c.ownership === t ? '' : t })}>{t[0] + t.slice(1).toLowerCase()}</button>)}
         </div>
       </Field>
+      <Field label="Number of employees"><input className="input" inputMode="numeric" value={c.employees ?? ''} onChange={e => { const d = e.target.value.replace(/\D/g, '').slice(0, 7); setC({ ...c, employees: d ? Number(d) : null }) }} /></Field>
       {f('website', 'Website')}
       <div className="grid2">
         {f('city', 'City')}
