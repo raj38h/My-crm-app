@@ -14,6 +14,12 @@ export interface Company {
   gstin: string
   monthPlan: string
   sr: number | null
+  website: string
+  ownership: string
+  city: string
+  pincode: string
+  rawDataStatus: string
+  rawDataNo: string
 }
 
 export interface Contact {
@@ -81,6 +87,7 @@ export function emptyCompany(): Company {
   return {
     id: '', name: '', customerType: 'New', contactName: '', designation: '', consultant: '', crmAccountNo: '',
     industry: '', subIndustry: '', annualRevenue: null, employees: null, cin: '', gstin: '', monthPlan: '', sr: null,
+    website: '', ownership: '', city: '', pincode: '', rawDataStatus: '', rawDataNo: '',
   }
 }
 
@@ -100,7 +107,8 @@ export function companyFromJson(o: any): Company {
     id: o.id, name: s(o.name), customerType: s(o.customer_type) || 'Existing', contactName: s(o.contact_name),
     designation: s(o.designation), consultant: s(o.consultant), crmAccountNo: s(o.crm_account_no), industry: s(o.industry),
     subIndustry: s(o.sub_industry), annualRevenue: n(o.annual_revenue), employees: n(o.employees), cin: s(o.cin),
-    gstin: s(o.gstin), monthPlan: s(o.month_plan), sr: n(o.sr),
+    gstin: s(o.gstin), monthPlan: s(o.month_plan), sr: n(o.sr), website: s(o.website), ownership: s(o.ownership),
+    city: s(o.city), pincode: s(o.pincode), rawDataStatus: s(o.raw_data_status), rawDataNo: s(o.raw_data_no),
   }
 }
 
@@ -143,3 +151,31 @@ export function todayIso() {
 
 /** Shown on chips: "Department · Name · Designation". */
 export const contactLabel = (c: Contact) => [c.department, c.name, c.designation].filter(Boolean).join(' · ')
+
+export const OWNERSHIP_TYPES = ['PRIVATE', 'PUBLIC', 'GOVERNMENT', 'OTHER']
+
+const PUBLIC_MAIL = new Set([
+  'gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.in', 'yahoo.in', 'hotmail.com', 'outlook.com',
+  'live.com', 'msn.com', 'rediffmail.com', 'rediff.com', 'icloud.com', 'me.com', 'aol.com',
+  'protonmail.com', 'proton.me', 'zoho.com', 'ymail.com', 'mail.com', 'gmx.com', 'yandex.com',
+])
+
+/** Problem with a contact email for CRM Raw Data, or null when it is fine (blank is allowed). */
+export function emailProblem(email: string): string | null {
+  const e = email.trim().toLowerCase()
+  if (!e) return null
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return 'Not a valid email'
+  if (PUBLIC_MAIL.has(e.split('@')[1])) return 'Use the company email, not a personal one'
+  return null
+}
+
+/** What is still missing before a Raw Data record can be created in the CRM. */
+export function rawDataMissing(c: Company, contacts: Contact[]): string[] {
+  const out: string[] = []
+  if (!c.cin.trim() && !c.gstin.trim()) out.push('CIN or GST')
+  if (!contacts.some(p => p.email.trim() && !emailProblem(p.email))) out.push('contact with company email')
+  if (!c.industry.trim()) out.push('industry')
+  if (!c.city.trim()) out.push('city')
+  if (!c.pincode.trim()) out.push('PIN code')
+  return out
+}

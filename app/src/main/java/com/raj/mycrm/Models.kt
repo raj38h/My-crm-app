@@ -18,6 +18,12 @@ data class Company(
     val gstin: String = "",
     val monthPlan: String = "",
     val sr: Int? = null,
+    val website: String = "",
+    val ownership: String = "",
+    val city: String = "",
+    val pincode: String = "",
+    val rawDataStatus: String = "",
+    val rawDataNo: String = "",
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Company(
@@ -36,6 +42,12 @@ data class Company(
             gstin = o.optString("gstin"),
             monthPlan = o.optString("month_plan"),
             sr = if (o.isNull("sr") || !o.has("sr")) null else o.optInt("sr"),
+            website = o.str("website"),
+            ownership = o.str("ownership"),
+            city = o.str("city"),
+            pincode = o.str("pincode"),
+            rawDataStatus = o.str("raw_data_status"),
+            rawDataNo = o.str("raw_data_no"),
         )
     }
 }
@@ -156,3 +168,31 @@ val VISIT_STAGES = listOf(
 
 /** Like optString, but a SQL null becomes "" instead of the text "null". */
 fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)
+
+val OWNERSHIP_TYPES = listOf("PRIVATE", "PUBLIC", "GOVERNMENT", "OTHER")
+
+private val PUBLIC_MAIL = setOf(
+    "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "yahoo.in", "hotmail.com", "outlook.com",
+    "live.com", "msn.com", "rediffmail.com", "rediff.com", "icloud.com", "me.com", "aol.com",
+    "protonmail.com", "proton.me", "zoho.com", "ymail.com", "mail.com", "gmx.com", "yandex.com",
+)
+
+/** Problem with a contact email for CRM Raw Data, or null when it is fine (blank is allowed). */
+fun emailProblem(email: String): String? {
+    val e = email.trim().lowercase()
+    if (e.isEmpty()) return null
+    if (!Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(e)) return "Not a valid email"
+    if (e.substringAfter('@') in PUBLIC_MAIL) return "Use the company email, not a personal one"
+    return null
+}
+
+/** What is still missing before a Raw Data record can be created in the CRM. */
+fun rawDataMissing(c: Company, contacts: List<Contact>): List<String> {
+    val out = mutableListOf<String>()
+    if (c.cin.isBlank() && c.gstin.isBlank()) out += "CIN or GST"
+    if (contacts.none { it.email.isNotBlank() && emailProblem(it.email) == null }) out += "contact with company email"
+    if (c.industry.isBlank()) out += "industry"
+    if (c.city.isBlank()) out += "city"
+    if (c.pincode.isBlank()) out += "PIN code"
+    return out
+}

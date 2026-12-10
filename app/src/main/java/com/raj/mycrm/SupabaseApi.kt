@@ -121,6 +121,10 @@ class SupabaseApi(context: Context) {
             .put("sub_industry", c.subIndustry.trim())
             .put("cin", c.cin.trim().uppercase())
             .put("gstin", c.gstin.trim().uppercase())
+            .put("website", c.website.trim())
+            .put("ownership", c.ownership)
+            .put("city", c.city.trim().uppercase())
+            .put("pincode", c.pincode.trim())
         if (isNew) request("POST", "/rest/v1/companies", o.toString())
         else request("PATCH", "/rest/v1/companies?id=eq.${c.id}", o.toString())
     }

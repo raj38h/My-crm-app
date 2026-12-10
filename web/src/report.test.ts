@@ -40,3 +40,11 @@ test('sheets skip visits that did not happen', () => {
   const bytes = buildXlsx([v, t])
   assert.equal(bytes[0], 0x50) // "PK" zip header
 })
+
+import { emailProblem } from './model.ts'
+test('company email check', () => {
+  assert.equal(emailProblem(''), null)
+  assert.equal(emailProblem('a.b@acme.co.in'), null)
+  assert.match(emailProblem('someone@gmail.com') ?? '', /company email/)
+  assert.match(emailProblem('bad@') ?? '', /valid/)
+})

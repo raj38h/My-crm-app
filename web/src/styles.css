@@ -139,3 +139,4 @@ h2 { font-size: 1.1rem; font-weight: 700; }
 .hist { margin: 12px 0; padding-left: 18px; font-size: .88rem; line-height: 1.6; }
 .final.ro { white-space: pre-wrap; font-family: inherit; min-height: 0; max-height: 60vh; overflow: auto; margin: 0; }
 a.btn { text-decoration: none; display: inline-block; }
+.error-text { color: #b42318; font-size: 13px; margin: -4px 0 8px; }

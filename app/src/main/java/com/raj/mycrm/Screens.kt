@@ -776,7 +776,8 @@ fun CompaniesScreen(state: AppState) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     TypeTag(c.customerType)
                                     val n = state.contactsFor(c.id).size
-                            val sub = listOf(c.crmAccountNo, c.contactName, if (n > 1) "$n contacts" else "").filter { it.isNotBlank() }.joinToString(" · ")
+                            val crm = c.crmAccountNo.ifBlank { if (c.rawDataStatus.isNotBlank()) "Raw Data ${c.rawDataStatus.lowercase()}" else "" }
+                            val sub = listOf(crm, c.contactName, if (n > 1) "$n contacts" else "").filter { it.isNotBlank() }.joinToString(" · ")
                                     if (sub.isNotBlank()) {
                                         Spacer(Modifier.width(6.dp))
                                         Text(sub, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1)
@@ -816,6 +817,30 @@ fun CompaniesScreen(state: AppState) {
                         keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
                     AppField(c.gstin, { c = c.copy(gstin = it) }, "GSTIN",
                         keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                    Text("Ownership", style = MaterialTheme.typography.labelMedium, color = x.muted)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OWNERSHIP_TYPES.forEach { t ->
+                            FilterChip(selected = c.ownership == t, onClick = { c = c.copy(ownership = if (c.ownership == t) "" else t) },
+                                label = { Text(t.lowercase().replaceFirstChar { it.uppercase() }) }, shape = pill)
+                        }
+                    }
+                    AppField(c.website, { c = c.copy(website = it) }, "Website", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    AppField(c.city, { c = c.copy(city = it) }, "City",
+                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                    AppField(c.pincode, { c = c.copy(pincode = it.filter { ch -> ch.isDigit() }.take(6)) }, "PIN code",
+                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    if (c.crmAccountNo.isBlank()) {
+                        val missing = rawDataMissing(c, if (isNew) emptyList() else state.contactsFor(c.id))
+                        Text(
+                            when {
+                                c.rawDataStatus.isNotBlank() -> "CRM Raw Data: ${c.rawDataStatus}${if (c.rawDataNo.isNotBlank()) " (${c.rawDataNo})" else ""}"
+                                missing.isEmpty() -> "Ready for CRM Raw Data"
+                                else -> "For CRM Raw Data, still needed: " + missing.joinToString(", ")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (missing.isEmpty() || c.rawDataStatus.isNotBlank()) MaterialTheme.colorScheme.primary else x.muted,
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -1345,7 +1370,8 @@ fun ContactsScreen(state: AppState) {
                         Text(state.companyName(c.companyId).ifBlank { "Choose company" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     AppField(c.phone, { c = c.copy(phone = it) }, "Phone", keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone))
-                    AppField(c.email, { c = c.copy(email = it) }, "Email", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+                    AppField(c.email, { c = c.copy(email = it.trim()) }, "Company email", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+                    emailProblem(c.email)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     if (!isNew) TextButton(onClick = { deleting = start; editing = null }) {
                         Text("Delete contact", color = MaterialTheme.colorScheme.error)
                     }
@@ -1353,7 +1379,7 @@ fun ContactsScreen(state: AppState) {
             },
             confirmButton = {
                 TextButton(
-                    enabled = c.name.isNotBlank(),
+                    enabled = c.name.isNotBlank() && emailProblem(c.email) == null,
                     onClick = {
                         val toSave = c
                         val creating = isNew

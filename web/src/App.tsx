@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from './api.ts'
 import {
-  NOT_HELD, VISIT_STAGES, VISIT_STATUSES, contactLabel, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, emailProblem, rawDataMissing, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
@@ -193,7 +193,7 @@ export default function App() {
             onEdit={d => { setDate(d); setTab('plan') }}
           />
         )}
-        {tab === 'companies' && <CompaniesView companies={companies} reload={reloadCompanies} run={run} say={say} />}
+        {tab === 'companies' && <CompaniesView companies={companies} contacts={contacts} reload={reloadCompanies} run={run} say={say} />}
         {tab === 'contacts' && <ContactsView contacts={contacts} companies={companies} reload={reloadContacts} run={run} />}
       </main>
 
@@ -464,7 +464,7 @@ function download(name: string, bytes: Uint8Array) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }
 
-function CompaniesView(p: { companies: Company[]; reload: () => void; run: (f: () => Promise<void>) => Promise<void>; say: (s: string) => void }) {
+function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: () => void; run: (f: () => Promise<void>) => Promise<void>; say: (s: string) => void }) {
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<null | { c: Company; isNew: boolean }>(null)
   const [settings, setSettings] = useState<Profile | null>(null)
@@ -498,7 +498,7 @@ function CompaniesView(p: { companies: Company[]; reload: () => void; run: (f: (
               <tr key={c.id} onClick={() => setEdit({ c, isNew: false })}>
                 <td className="muted">{c.sr ?? ''}</td>
                 <td className="strong">{c.name}</td>
-                <td>{c.crmAccountNo}</td>
+                <td>{c.crmAccountNo || (c.rawDataStatus && <span className="muted">Raw Data {c.rawDataStatus.toLowerCase()}</span>)}</td>
                 <td><TypeTag type={c.customerType} /></td>
                 <td>{c.industry}</td>
                 <td>{[c.contactName, c.designation].filter(Boolean).join(' · ')}</td>
@@ -510,7 +510,7 @@ function CompaniesView(p: { companies: Company[]; reload: () => void; run: (f: (
 
       {edit && (
         <Modal title={edit.isNew ? 'Add company' : 'Edit company'} onClose={() => setEdit(null)}>
-          <CompanyForm initial={edit.c} onCancel={() => setEdit(null)}
+          <CompanyForm initial={edit.c} contacts={edit.isNew ? [] : p.contacts.filter(x => x.companyId === edit.c.id)} onCancel={() => setEdit(null)}
             onDelete={edit.isNew ? undefined : () => {
               if (!confirm(`Delete ${edit.c.name}? Its past visits stay in the sheets.`)) return
               p.run(async () => { await api.deleteCompany(edit.c.id); setEdit(null); p.reload() })
@@ -534,7 +534,7 @@ function CompaniesView(p: { companies: Company[]; reload: () => void; run: (f: (
   )
 }
 
-function CompanyForm({ initial, onSave, onCancel, onDelete }: { initial: Company; onSave: (c: Company) => void; onCancel: () => void; onDelete?: () => void }) {
+function CompanyForm({ initial, contacts, onSave, onCancel, onDelete }: { initial: Company; contacts: Contact[]; onSave: (c: Company) => void; onCancel: () => void; onDelete?: () => void }) {
   const [c, setC] = useState(initial)
   const f = (k: keyof Company, label: string) => (
     <Field label={label}><input className="input" value={String(c[k] ?? '')} onChange={e => setC({ ...c, [k]: e.target.value })} /></Field>
@@ -554,6 +554,21 @@ function CompanyForm({ initial, onSave, onCancel, onDelete }: { initial: Company
       </div>
       {f('subIndustry', 'Sub-industry')}
       {f('consultant', 'Consultant / project')}
+      <Field label="Ownership">
+        <div className="chips">{OWNERSHIP_TYPES.map(t =>
+          <button key={t} className={'chip' + (c.ownership === t ? ' sel' : '')} onClick={() => setC({ ...c, ownership: c.ownership === t ? '' : t })}>{t[0] + t.slice(1).toLowerCase()}</button>)}
+        </div>
+      </Field>
+      {f('website', 'Website')}
+      <div className="grid2">
+        {f('city', 'City')}
+        <Field label="PIN code"><input className="input" inputMode="numeric" value={c.pincode} onChange={e => setC({ ...c, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })} /></Field>
+      </div>
+      {!c.crmAccountNo.trim() && (() => {
+        const missing = rawDataMissing(c, contacts)
+        return <p className="muted">{c.rawDataStatus ? `CRM Raw Data: ${c.rawDataStatus}${c.rawDataNo ? ` (${c.rawDataNo})` : ''}`
+          : missing.length ? `For CRM Raw Data, still needed: ${missing.join(', ')}` : 'Ready for CRM Raw Data'}</p>
+      })()}
       <div className="row gap end">
         {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}
         <span className="grow" />
@@ -630,13 +645,14 @@ function ContactForm({ initial, companies, onSave, onCancel, onDelete }: {
       </div>
       <div className="grid2">
         <Field label="Phone"><input className="input" type="tel" value={c.phone} onChange={e => setC({ ...c, phone: e.target.value })} /></Field>
-        <Field label="Email"><input className="input" type="email" value={c.email} onChange={e => setC({ ...c, email: e.target.value })} /></Field>
+        <Field label="Company email"><input className="input" type="email" value={c.email} onChange={e => setC({ ...c, email: e.target.value.trim() })} /></Field>
       </div>
+      {emailProblem(c.email) && <p className="error-text">{emailProblem(c.email)}</p>}
       <div className="row gap end">
         {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}
         <span className="grow" />
         <button className="btn soft" onClick={onCancel}>Cancel</button>
-        <button className="btn primary" disabled={!c.name.trim()} onClick={() => onSave(c)}>Save</button>
+        <button className="btn primary" disabled={!c.name.trim() || !!emailProblem(c.email)} onClick={() => onSave(c)}>Save</button>
       </div>
     </>
   )
