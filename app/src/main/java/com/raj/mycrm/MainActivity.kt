@@ -222,6 +222,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
                 status = v.status.ifBlank { "Visited" },
                 contactPhone = v.contactPhone.ifBlank { c?.phone ?: "" },
                 contactEmail = v.contactEmail.ifBlank { c?.email ?: "" },
+                department = v.department.ifBlank { c?.department ?: "" },
             )
         })
         if (visits.isEmpty()) toast("No plan saved for this date yet")

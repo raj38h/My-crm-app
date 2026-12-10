@@ -61,8 +61,8 @@ export function trackerSheet(companies: Company[], visits: VisitRow[]): XSheet {
   ])
   rows.push([
     txt('Sr No', 1), txt('Account ID', 1), txt('Customer Name', 1),
-    txt('Contact Status – Department & Designation', 1), txt('Contact Status – Department & Designation', 1),
-    txt('Contact Status – Department & Designation', 1),
+    txt('Contact Status – Name, Department, Designation & Contact No', 1), txt('Contact Status – Name, Department, Designation & Contact No', 1),
+    txt('Contact Status – Name, Department, Designation & Contact No', 1),
     txt('Opportunity ID To be updated after the 3rd visit, if opp received', 1), txt('Reason', 1),
   ])
   const byId = new Map(companies.map(c => [c.id, c]))
@@ -72,7 +72,7 @@ export function trackerSheet(companies: Company[], visits: VisitRow[]): XSheet {
     const cell = (k: number) => {
       const r = v[k]
       if (!r) return txt('')
-      const who = [r.contact, r.designation].filter(Boolean).join(' – ')
+      const who = [r.contact, r.department, r.designation, r.phone].filter(Boolean).join(' – ')
       return txt([dmyShort(r.date), who].filter(Boolean).join('\n'), 2)
     }
     rows.push([num(i + 1), txt(co?.crmAccountNo ?? ''), txt(co?.name ?? v[0].companyName), cell(0), cell(1), cell(2), txt(''), txt('')])

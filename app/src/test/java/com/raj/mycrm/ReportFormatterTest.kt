@@ -59,6 +59,7 @@ class ReportFormatterTest {
             Visit Status : Visited
             Meeting time : 11:00 AM
             Contact Person Name : A Person
+            Department : 
             Designation : Manager
             Contact No : 99999
             Email ID : a@b.c
@@ -74,6 +75,7 @@ class ReportFormatterTest {
             Visit Status : Rescheduled
             Meeting time : 
             Contact Person Name : 
+            Department : 
             Designation : 
             Contact No : 
             Email ID : 

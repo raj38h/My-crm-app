@@ -73,11 +73,11 @@ export async function companies(): Promise<Company[]> {
 }
 
 export async function contacts(): Promise<Contact[]> {
-  return (await req('GET', '/rest/v1/contacts?select=id,company_id,name,designation,phone,email&order=name.asc')).map(contactFromJson)
+  return (await req('GET', '/rest/v1/contacts?select=id,company_id,name,designation,phone,email,department&order=name.asc')).map(contactFromJson)
 }
 
 export async function saveContact(c: Contact, isNew: boolean) {
-  const o = { company_id: c.companyId, name: c.name.trim(), designation: c.designation.trim(), phone: c.phone.trim(), email: c.email.trim() }
+  const o = { company_id: c.companyId, name: c.name.trim(), designation: c.designation.trim(), phone: c.phone.trim(), email: c.email.trim(), department: c.department.trim() }
   if (isNew) await req('POST', '/rest/v1/contacts', o)
   else await req('PATCH', `/rest/v1/contacts?id=eq.${c.id}`, o)
 }
@@ -102,10 +102,11 @@ export async function lastVisit(companyId: string, before: string): Promise<Visi
 }
 
 export async function allVisits(): Promise<VisitRow[]> {
-  const arr = await req('GET', '/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback&order=plan_date.asc,seq.asc')
+  const arr = await req('GET', '/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department&order=plan_date.asc,seq.asc')
   return arr.map((o: any) => ({
     date: o.plan_date, companyId: o.company_id ?? null, companyName: o.company_name ?? '', stage: o.visit_stage ?? '',
     contact: o.contact_name ?? '', designation: o.designation ?? '', status: o.status ?? '', feedback: o.feedback ?? '',
+    phone: o.contact_phone ?? '', department: o.department ?? '',
   }))
 }
 

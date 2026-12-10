@@ -5,7 +5,7 @@ import java.time.format.DateTimeFormatter
 
 data class Profile(val empId: String = "", val ownerName: String = "", val quarter: String = "")
 
-data class VisitRow(val date: LocalDate, val companyId: String?, val companyName: String, val stage: String, val contact: String, val designation: String, val status: String = "", val feedback: String = "")
+data class VisitRow(val date: LocalDate, val companyId: String?, val companyName: String, val stage: String, val contact: String, val designation: String, val status: String = "", val feedback: String = "", val phone: String = "", val department: String = "")
 
 /** Builds Raj's two report sheets from the app's data. */
 object Sheets {
@@ -62,8 +62,8 @@ object Sheets {
         )
         s.row(
             txt("Sr No", 1), txt("Account ID", 1), txt("Customer Name", 1),
-            txt("Contact Status – Department & Designation", 1), txt("Contact Status – Department & Designation", 1),
-            txt("Contact Status – Department & Designation", 1),
+            txt("Contact Status – Name, Department, Designation & Contact No", 1), txt("Contact Status – Name, Department, Designation & Contact No", 1),
+            txt("Contact Status – Name, Department, Designation & Contact No", 1),
             txt("Opportunity ID To be updated after the 3rd visit, if opp received", 1), txt("Reason", 1),
         )
         val byId = companies.associateBy { it.id }
@@ -71,7 +71,7 @@ object Sheets {
         groups.forEachIndexed { i, v ->
             val co = v.first().companyId?.let { byId[it] }
             fun cell(n: Int) = v.getOrNull(n)?.let { r ->
-                val who = listOf(r.contact, r.designation).filter { it.isNotBlank() }.joinToString(" – ")
+                val who = listOf(r.contact, r.department, r.designation, r.phone).filter { it.isNotBlank() }.joinToString(" – ")
                 txt(listOf(r.date.format(dmyShort), who).filter { it.isNotBlank() }.joinToString("\n"), 2)
             } ?: txt("")
             s.row(num(i + 1), txt(co?.crmAccountNo ?: ""), txt(co?.name ?: v.first().companyName), cell(0), cell(1), cell(2), txt(""), txt(""))

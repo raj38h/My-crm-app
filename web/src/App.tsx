@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from './api.ts'
 import {
-  NOT_HELD, VISIT_STAGES, VISIT_STATUSES, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  NOT_HELD, VISIT_STAGES, VISIT_STATUSES, contactLabel, dmyShort, emptyCompany, todayIso, visitFromCompany,
   type Company, type Contact, type Profile, type Visit,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
@@ -90,7 +90,7 @@ export default function App() {
   // Report rows: default status Visited, phone/email from saved contacts.
   const reportRows = useMemo(() => report.map(v => {
     const c = contactsFor(v.companyId).find(p => p.name.toLowerCase() === v.contactName.toLowerCase())
-    return { ...v, status: v.status || 'Visited', contactPhone: v.contactPhone || c?.phone || '', contactEmail: v.contactEmail || c?.email || '' }
+    return { ...v, status: v.status || 'Visited', contactPhone: v.contactPhone || c?.phone || '', contactEmail: v.contactEmail || c?.email || '', department: v.department || c?.department || '' }
   }), [report, contactsFor])
 
   function toggle(c: Company) {
@@ -302,7 +302,7 @@ function PlanView(p: {
               <Field label="Type of visit / stage">
                 <input className="input" list="stages" value={v.visitStage} onChange={e => update(i, { ...v, visitStage: e.target.value })} />
               </Field>
-              <ContactChips people={p.contactsFor(v.companyId)} v={v} onPick={c => update(i, { ...v, contactName: c.name, designation: c.designation || v.designation })} />
+              <ContactChips people={p.contactsFor(v.companyId)} v={v} onPick={c => update(i, { ...v, contactName: c.name, designation: c.designation || v.designation, department: c.department })} />
               <div className="grid2">
                 <Field label="Contact person name"><input className="input" value={v.contactName} onChange={e => update(i, { ...v, contactName: e.target.value })} /></Field>
                 <Field label="Designation"><input className="input" value={v.designation} onChange={e => update(i, { ...v, designation: e.target.value })} /></Field>
@@ -352,11 +352,12 @@ function ReportView(p: {
             </Field>
             <ContactChips people={p.contactsFor(v.companyId)} v={v} onPick={c => update(i, {
               ...v, contactName: c.name, designation: c.designation || v.designation,
-              contactPhone: c.phone || v.contactPhone, contactEmail: c.email || v.contactEmail,
+              contactPhone: c.phone || v.contactPhone, contactEmail: c.email || v.contactEmail, department: c.department,
             })} />
             <div className="grid2">
               <Field label="Contact person name"><input className="input" value={v.contactName} onChange={e => update(i, { ...v, contactName: e.target.value })} /></Field>
               <Field label="Designation"><input className="input" value={v.designation} onChange={e => update(i, { ...v, designation: e.target.value })} /></Field>
+              <Field label="Department"><input className="input" value={v.department} onChange={e => update(i, { ...v, department: e.target.value })} /></Field>
               <Field label="Contact no"><input className="input" type="tel" value={v.contactPhone} onChange={e => update(i, { ...v, contactPhone: e.target.value })} /></Field>
               <Field label="Email ID"><input className="input" type="email" value={v.contactEmail} onChange={e => update(i, { ...v, contactEmail: e.target.value })} /></Field>
             </div>
@@ -491,12 +492,12 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; reload: ()
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<null | { c: Contact; isNew: boolean }>(null)
   const coName = (id: string | null) => p.companies.find(c => c.id === id)?.name ?? ''
-  const list = p.contacts.filter(c => (c.name + ' ' + c.designation + ' ' + coName(c.companyId)).toLowerCase().includes(q.trim().toLowerCase()))
+  const list = p.contacts.filter(c => (c.name + ' ' + c.designation + ' ' + c.department + ' ' + coName(c.companyId)).toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <section className="panel">
       <div className="panel-head">
         <h2>Contacts <span className="muted">· {p.contacts.length}</span></h2>
-        <button className="btn primary" onClick={() => setEdit({ c: { id: '', companyId: null, name: '', designation: '', phone: '', email: '' }, isNew: true })}>+ Add contact</button>
+        <button className="btn primary" onClick={() => setEdit({ c: { id: '', companyId: null, name: '', designation: '', phone: '', email: '', department: '' }, isNew: true })}>+ Add contact</button>
       </div>
       <input className="input search" placeholder="Search name, designation or company" value={q} onChange={e => setQ(e.target.value)} />
       <div className="contact-grid">
@@ -506,7 +507,7 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; reload: ()
               <Initials name={c.name} />
               <div className="grow">
                 <div className="name">{c.name}</div>
-                <div className="sub">{c.designation}</div>
+                <div className="sub">{[c.department, c.designation].filter(Boolean).join(' · ')}</div>
               </div>
             </div>
             <div className="sub strong">{coName(c.companyId) || 'No company'}</div>
@@ -545,7 +546,10 @@ function ContactForm({ initial, companies, onSave, onCancel, onDelete }: {
           {[...companies].sort((a, b) => a.name.localeCompare(b.name)).map(co => <option key={co.id} value={co.id}>{co.name}</option>)}
         </select>
       </Field>
-      <Field label="Designation"><input className="input" value={c.designation} onChange={e => setC({ ...c, designation: e.target.value })} /></Field>
+      <div className="grid2">
+        <Field label="Department"><input className="input" value={c.department} onChange={e => setC({ ...c, department: e.target.value })} /></Field>
+        <Field label="Designation"><input className="input" value={c.designation} onChange={e => setC({ ...c, designation: e.target.value })} /></Field>
+      </div>
       <div className="grid2">
         <Field label="Phone"><input className="input" type="tel" value={c.phone} onChange={e => setC({ ...c, phone: e.target.value })} /></Field>
         <Field label="Email"><input className="input" type="email" value={c.email} onChange={e => setC({ ...c, email: e.target.value })} /></Field>
@@ -572,7 +576,7 @@ function ContactChips({ people, v, onPick }: { people: Contact[]; v: Visit; onPi
     <div className="chips">
       {people.map(c => (
         <button key={c.id} className={'chip' + (c.name.toLowerCase() === v.contactName.toLowerCase() ? ' soft-sel' : '')} onClick={() => onPick(c)}>
-          👤 {c.designation ? `${c.name} · ${c.designation}` : c.name}
+          👤 {contactLabel(c)}
         </button>
       ))}
     </div>

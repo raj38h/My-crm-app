@@ -56,6 +56,7 @@ data class Visit(
     val nextDate: String = "",
     val contactPhone: String = "",
     val contactEmail: String = "",
+    val department: String = "",
 ) {
     fun toJson(planDate: String, seq: Int): JSONObject = JSONObject().apply {
         put("plan_date", planDate)
@@ -74,6 +75,7 @@ data class Visit(
         put("next_date", nextDate)
         put("contact_phone", contactPhone)
         put("contact_email", contactEmail)
+        put("department", department)
     }
 
     companion object {
@@ -101,9 +103,13 @@ data class Visit(
             nextDate = o.str("next_date"),
             contactPhone = o.str("contact_phone"),
             contactEmail = o.str("contact_email"),
+            department = o.str("department"),
         )
     }
 }
+
+/** Shown on chips: "Department · Name · Designation". */
+fun Contact.label(): String = listOf(department, name, designation).filter { it.isNotBlank() }.joinToString(" · ")
 
 val VISIT_STATUSES = listOf("Visited", "Not Visited", "Rescheduled", "Cancelled")
 
@@ -117,6 +123,7 @@ data class Contact(
     val designation: String,
     val phone: String,
     val email: String = "",
+    val department: String = "",
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Contact(
@@ -126,6 +133,7 @@ data class Contact(
             designation = o.optString("designation"),
             phone = o.optString("phone"),
             email = o.optString("email"),
+            department = o.str("department"),
         )
     }
 }

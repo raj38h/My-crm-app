@@ -23,6 +23,7 @@ export interface Contact {
   designation: string
   phone: string
   email: string
+  department: string
 }
 
 export interface Visit {
@@ -40,6 +41,7 @@ export interface Visit {
   nextDate: string
   contactPhone: string
   contactEmail: string
+  department: string
 }
 
 export interface Profile { empId: string; ownerName: string; quarter: string }
@@ -53,6 +55,8 @@ export interface VisitRow {
   designation: string
   status: string
   feedback: string
+  phone: string
+  department: string
 }
 
 export const VISIT_STAGES = [
@@ -74,7 +78,7 @@ export function visitFromCompany(c: Company): Visit {
   return {
     companyId: c.id, companyName: c.name, customerType: c.customerType || 'Existing', visitStage: '', meetingTime: '',
     contactName: c.contactName, designation: c.designation, consultant: c.consultant,
-    status: '', feedback: '', nextAction: '', nextDate: '', contactPhone: '', contactEmail: '',
+    status: '', feedback: '', nextAction: '', nextDate: '', contactPhone: '', contactEmail: '', department: '',
   }
 }
 
@@ -91,7 +95,7 @@ export function companyFromJson(o: any): Company {
 }
 
 export function contactFromJson(o: any): Contact {
-  return { id: o.id, companyId: o.company_id ?? null, name: s(o.name), designation: s(o.designation), phone: s(o.phone), email: s(o.email) }
+  return { id: o.id, companyId: o.company_id ?? null, name: s(o.name), designation: s(o.designation), phone: s(o.phone), email: s(o.email), department: s(o.department) }
 }
 
 export function visitFromJson(o: any): Visit {
@@ -100,6 +104,7 @@ export function visitFromJson(o: any): Visit {
     visitStage: s(o.visit_stage), meetingTime: s(o.meeting_time), contactName: s(o.contact_name), designation: s(o.designation),
     consultant: s(o.consultant), status: s(o.status), feedback: s(o.feedback), nextAction: s(o.next_action),
     nextDate: s(o.next_date), contactPhone: s(o.contact_phone), contactEmail: s(o.contact_email),
+    department: s(o.department),
   }
 }
 
@@ -108,7 +113,7 @@ export function visitToJson(v: Visit, planDate: string, seq: number) {
     plan_date: planDate, seq, company_id: v.companyId, company_name: v.companyName, customer_type: v.customerType,
     visit_stage: v.visitStage, meeting_time: v.meetingTime, contact_name: v.contactName, designation: v.designation,
     consultant: v.consultant, status: v.status, feedback: v.feedback, next_action: v.nextAction, next_date: v.nextDate,
-    contact_phone: v.contactPhone, contact_email: v.contactEmail,
+    contact_phone: v.contactPhone, contact_email: v.contactEmail, department: v.department,
   }
 }
 
@@ -125,3 +130,6 @@ export function todayIso() {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
+
+/** Shown on chips: "Department · Name · Designation". */
+export const contactLabel = (c: Contact) => [c.department, c.name, c.designation].filter(Boolean).join(' · ')

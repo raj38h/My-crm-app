@@ -30,6 +30,7 @@ export function reportText(date: string, visits: Visit[], accountNo: (id: string
     out += `Visit Status : ${v.status || 'Visited'}\n`
     out += `Meeting time : ${v.meetingTime.trim()}\n`
     out += `Contact Person Name : ${v.contactName.trim()}\n`
+    out += `Department : ${v.department.trim()}\n`
     out += `Designation : ${v.designation.trim()}\n`
     out += `Contact No : ${v.contactPhone.trim()}\n`
     out += `Email ID : ${v.contactEmail.trim()}\n`

@@ -660,8 +660,8 @@ private fun VisitCard(
                     val chosen = visit.contactName.equals(p.name, ignoreCase = true)
                     FilterChip(
                         selected = chosen,
-                        onClick = { onChange(visit.copy(contactName = p.name, designation = p.designation.ifBlank { visit.designation })) },
-                        label = { Text(if (p.designation.isBlank()) p.name else "${p.name} · ${p.designation}") },
+                        onClick = { onChange(visit.copy(contactName = p.name, designation = p.designation.ifBlank { visit.designation }, department = p.department)) },
+                        label = { Text(p.label()) },
                         leadingIcon = { Icon(Icons.Filled.Person, null, Modifier.size(16.dp)) },
                         shape = pill,
                         colors = FilterChipDefaults.filterChipColors(
@@ -1007,9 +1007,10 @@ private fun ReportCard(
                                 designation = p.designation.ifBlank { visit.designation },
                                 contactPhone = p.phone.ifBlank { visit.contactPhone },
                                 contactEmail = p.email.ifBlank { visit.contactEmail },
+                                department = p.department,
                             ))
                         },
-                        label = { Text(p.name) },
+                        label = { Text(p.label()) },
                         leadingIcon = { Icon(Icons.Filled.Person, null, Modifier.size(16.dp)) },
                         shape = pill,
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = x.primarySoft),
@@ -1017,6 +1018,7 @@ private fun ReportCard(
                 }
             }
             AppField(visit.contactName, { onChange(visit.copy(contactName = it)) }, "Contact person name", leading = Icons.Filled.Person)
+            AppField(visit.department, { onChange(visit.copy(department = it)) }, "Department")
             AppField(visit.designation, { onChange(visit.copy(designation = it)) }, "Designation")
             AppField(
                 visit.contactPhone, { onChange(visit.copy(contactPhone = it)) }, "Contact no",
@@ -1156,7 +1158,7 @@ fun ContactsScreen(state: AppState) {
     var deleting by remember { mutableStateOf<Contact?>(null) }
     val q = query.trim()
     val filtered = state.contacts.filter {
-        q.isEmpty() || it.name.contains(q, true) || it.designation.contains(q, true) ||
+        q.isEmpty() || it.name.contains(q, true) || it.designation.contains(q, true) || it.department.contains(q, true) ||
             state.companyName(it.companyId).contains(q, true) || it.phone.contains(q)
     }
 
@@ -1200,7 +1202,8 @@ fun ContactsScreen(state: AppState) {
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(c.name, style = MaterialTheme.typography.titleSmall)
-                                if (c.designation.isNotBlank()) Text(c.designation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                val role = listOf(c.department, c.designation).filter { it.isNotBlank() }.joinToString(" · ")
+                                if (role.isNotBlank()) Text(role, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 val co = state.companyName(c.companyId)
                                 if (co.isNotBlank()) Text(co, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -1231,6 +1234,7 @@ fun ContactsScreen(state: AppState) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     AppField(c.name, { c = c.copy(name = it) }, "Name")
+                    AppField(c.department, { c = c.copy(department = it) }, "Department")
                     AppField(c.designation, { c = c.copy(designation = it) }, "Designation")
                     OutlinedButton(
                         onClick = { picking = true },

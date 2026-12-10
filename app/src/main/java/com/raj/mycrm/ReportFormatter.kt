@@ -40,6 +40,7 @@ object ReportFormatter {
             sb.append("Visit Status : ").append(v.status.ifBlank { "Visited" }).append('\n')
             sb.append("Meeting time : ").append(v.meetingTime.trim()).append('\n')
             sb.append("Contact Person Name : ").append(v.contactName.trim()).append('\n')
+            sb.append("Department : ").append(v.department.trim()).append('\n')
             sb.append("Designation : ").append(v.designation.trim()).append('\n')
             sb.append("Contact No : ").append(v.contactPhone.trim()).append('\n')
             sb.append("Email ID : ").append(v.contactEmail.trim()).append('\n')
