@@ -26,7 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-enum class Screen { Login, Plan, Details, Companies }
+enum class Screen { Login, Plan, Details, Review, Companies }
 
 /** All app state in one place, so the screens stay simple. */
 class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private val context: Context) {
@@ -113,18 +113,26 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
 
     fun reportText() = ReportFormatter.format(date, visits)
 
-    /** Saves the plan, then opens WhatsApp with the report ready to send. */
+    /** The final message Raj can edit by hand before sending. */
+    var finalText by mutableStateOf("")
+
+    fun openReview() {
+        finalText = reportText()
+        screen = Screen.Review
+    }
+
+    /** Saves the plan, then opens WhatsApp with the (edited) report ready to send. */
     fun saveAndShare() = task {
-        val text = reportText()
+        val text = finalText.ifBlank { reportText() }
         api.savePlan(date.toString(), visits.toList())
         val list = api.companies()
         companies.clear(); companies.addAll(list)
         shareToWhatsApp(text)
     }
 
-    fun copy() {
+    fun copy(text: String = reportText()) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Today's Plan", reportText()))
+        cm.setPrimaryClip(ClipData.newPlainText("Today's Plan", text))
         toast("Report copied")
     }
 
@@ -169,14 +177,15 @@ fun App(api: SupabaseApi) {
         if (signedIn) state.loadAll()
     }
 
-    BackHandler(enabled = state.screen == Screen.Details || state.screen == Screen.Companies) {
-        state.screen = Screen.Plan
+    BackHandler(enabled = state.screen != Screen.Plan && state.screen != Screen.Login) {
+        state.screen = if (state.screen == Screen.Review) Screen.Details else Screen.Plan
     }
 
     when (state.screen) {
         Screen.Login -> LoginScreen(state)
         Screen.Plan -> PlanScreen(state)
         Screen.Details -> DetailsScreen(state)
+        Screen.Review -> ReviewScreen(state)
         Screen.Companies -> CompaniesScreen(state)
     }
 }

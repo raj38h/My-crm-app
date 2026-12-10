@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -490,15 +491,14 @@ fun DetailsScreen(state: AppState) {
         },
         bottomBar = {
             Button(
-                onClick = { state.saveAndShare() },
-                enabled = !state.busy && state.visits.isNotEmpty(),
+                onClick = { state.openReview() },
+                enabled = state.visits.isNotEmpty(),
                 shape = pill,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1FA855)),
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp).height(56.dp),
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, null)
-                Spacer(Modifier.width(10.dp))
-                Text("Save & send on WhatsApp", style = MaterialTheme.typography.titleMedium)
+                Text("Review final plan", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
             }
         },
     ) { pad ->
@@ -790,5 +790,51 @@ fun CompaniesScreen(state: AppState) {
             },
             dismissButton = { TextButton(onClick = { pasting = false }) { Text("Cancel") } },
         )
+    }
+}
+
+// ---------------- Review: edit the final message and send ----------------
+
+@Composable
+fun ReviewScreen(state: AppState) {
+    val x = LocalExtra.current
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            InnerBar("Final plan", "Edit anything, then send", onBack = { state.screen = Screen.Details }) {
+                IconButton(onClick = { state.finalText = state.reportText() }) { Icon(Icons.Filled.Refresh, "Reset to generated text") }
+                IconButton(onClick = { state.copy(state.finalText) }) { Icon(Icons.Filled.ContentCopy, "Copy") }
+            }
+        },
+        bottomBar = {
+            Button(
+                onClick = { state.saveAndShare() },
+                enabled = !state.busy && state.finalText.isNotBlank(),
+                shape = pill,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1FA855)),
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp).height(56.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Send, null)
+                Spacer(Modifier.width(10.dp))
+                Text("Save & send on WhatsApp", style = MaterialTheme.typography.titleMedium)
+            }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Busy(state)
+            OutlinedTextField(
+                value = state.finalText,
+                onValueChange = { state.finalText = it },
+                textStyle = MaterialTheme.typography.bodyMedium,
+                shape = MaterialTheme.shapes.large,
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedBorderColor = x.border,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                ),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
     }
 }
