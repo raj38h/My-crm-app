@@ -28,8 +28,10 @@ import java.util.concurrent.TimeUnit
 data class Todo(val key: String, val kind: TodoKind, val company: String, val companyId: String?, val detail: String)
 
 enum class TodoKind(val title: String) {
+    Report("Fill day report"),
     Event("Create CRM event"),
     RawData("File Raw Data"),
+    Contact("Add contact to CRM"),
     Missing("Raw Data needs info"),
     Approval("Waiting for approval"),
     Hold("Event waits for A/C ID"),
@@ -43,17 +45,25 @@ object Assistant {
 
     /**
      * What still needs doing in the CRM:
-     * - held visits (reported, or from an earlier day) with no CRM event yet: Event when the company has an A/C ID, else Hold;
+     * - held visits (reported, or older than a week) with no CRM event yet: Event when the company has an A/C ID, else Hold;
      * - companies with a contact but no A/C ID: RawData when every Raw Data field is there, else Missing;
-     * - Raw Data sent and not yet approved: Approval.
+     * - Raw Data sent and not yet approved: Approval;
+     * - contacts added in the app at a company that has an A/C ID but not yet in the CRM: Contact (Raw Data, Account Created = Yes);
+     * - days in the last week whose plan has visits with no report status: Report.
      */
     fun todos(companies: List<Company>, contacts: List<Contact>, visits: List<VisitRow>, today: LocalDate): List<Todo> {
         val out = mutableListOf<Todo>()
+        val weekAgo = today.minusDays(7)
+        val unreported = visits.filter { it.status.isBlank() && it.date.isBefore(today) && !it.date.isBefore(weekAgo) }
+        for ((d, list) in unreported.groupBy { it.date }.toSortedMap()) {
+            out += Todo("report|$d", TodoKind.Report, d.format(dmyShort), null, "${list.size} visit${if (list.size == 1) "" else "s"} without a status")
+        }
         val byId = companies.associateBy { it.id }
         val seen = mutableSetOf<String>()
         for (v in visits) {
             if (v.status in NOT_HELD || v.crmEventId.isNotBlank()) continue
-            if (v.date.isAfter(today) || (v.date == today && v.status.isBlank())) continue
+            // A recent visit needs its day report first (it may not have happened); older blank ones were held.
+            if (v.date.isAfter(today) || (v.status.isBlank() && !v.date.isBefore(weekAgo))) continue
             val c = v.companyId?.let { byId[it] }
             val kind = if (c != null && c.crmAccountNo.isNotBlank()) TodoKind.Event else TodoKind.Hold
             val key = "${if (kind == TodoKind.Event) "event" else "hold"}|${v.companyId ?: v.companyName.lowercase()}|${v.date}"
@@ -66,7 +76,14 @@ object Assistant {
             out += Todo(key, kind, c?.name ?: v.companyName, v.companyId, "${v.date.format(dmyShort)} · $why")
         }
         for (c in companies) {
-            if (c.crmAccountNo.isNotBlank()) continue
+            if (c.crmAccountNo.isNotBlank()) {
+                for (p in contacts) {
+                    if (p.companyId != c.id || p.crmContactId.isNotBlank()) continue
+                    val problem = emailProblem(p.email) ?: if (p.email.isBlank()) "no email" else null
+                    out += Todo("contact|${p.id}", TodoKind.Contact, c.name, c.id, p.name + (problem?.let { " · $it" } ?: ""))
+                }
+                continue
+            }
             val people = contacts.filter { it.companyId == c.id }
             when (rawDataState(c, people)) {
                 "Awaiting approval" -> out += Todo("approval|${c.id}", TodoKind.Approval, c.name, c.id,

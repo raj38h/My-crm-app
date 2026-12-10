@@ -30,6 +30,8 @@ export interface Contact {
   phone: string
   email: string
   department: string
+  /** Vtiger contact id; 'raw:<no>' once its Raw Data is sent; blank = not in the CRM yet. */
+  crmContactId?: string
 }
 
 export interface Visit {
@@ -116,7 +118,7 @@ export function companyFromJson(o: any): Company {
 }
 
 export function contactFromJson(o: any): Contact {
-  return { id: o.id, companyId: o.company_id ?? null, name: s(o.name), designation: s(o.designation), phone: s(o.phone), email: s(o.email), department: s(o.department) }
+  return { id: o.id, companyId: o.company_id ?? null, name: s(o.name), designation: s(o.designation), phone: s(o.phone), email: s(o.email), department: s(o.department), crmContactId: s(o.vtiger_contact_id) }
 }
 
 export function visitFromJson(o: any): Visit {

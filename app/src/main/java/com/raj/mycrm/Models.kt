@@ -144,6 +144,8 @@ data class Contact(
     val phone: String,
     val email: String = "",
     val department: String = "",
+    /** Vtiger contact id; "raw:<no>" once its Raw Data is sent; blank = not in the CRM yet. */
+    val crmContactId: String = "",
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Contact(
@@ -154,6 +156,7 @@ data class Contact(
             phone = o.optString("phone"),
             email = o.optString("email"),
             department = o.str("department"),
+            crmContactId = o.str("vtiger_contact_id"),
         )
     }
 }

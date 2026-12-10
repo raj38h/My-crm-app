@@ -15,15 +15,17 @@ const row = (date: string, companyId: string, status = 'Held', crmEventId = ''):
   ({ date, companyId, companyName: companyId, stage: 'FOLLOWUP', contact: '', designation: '', status, feedback: '', phone: '', department: '', crmEventId })
 
 test('to-dos: events, held events, raw data and approvals', () => {
-  const todos = assistantTodos([withAc, noAc, sent, ready], people, [
+  const todos = assistantTodos([withAc, noAc, sent, ready], [...people, { id: 'p3', companyId: 'a', name: 'New Guy', designation: '', phone: '', email: '', department: '' }, { id: 'p4', companyId: 'a', name: 'Old', designation: '', phone: '', email: 'o@alpha.in', department: '', crmContactId: '123' }], [
     row('2026-12-09', 'a'), row('2026-12-09', 'b'), row('2026-12-08', 'a', 'Held', 'EV1'),
     row('2026-12-09', 'a', 'Cancelled'), row('2026-12-10', 'a', ''), row('2026-12-11', 'a'),
+    row('2026-12-07', 'a', ''), row('2026-11-20', 'a', ''),
   ], '2026-12-10')
   assert.deepEqual(todos.map(t => [t.kind, t.company]), [
-    ['event', 'Alpha'], ['hold', 'Beta'], ['missing', 'Beta'], ['approval', 'Gamma'], ['rawdata', 'Delta'],
+    ['report', '07-12-26'], ['event', 'Alpha'], ['hold', 'Beta'], ['event', 'Alpha'], ['contact', 'Alpha'], ['missing', 'Beta'], ['approval', 'Gamma'], ['rawdata', 'Delta'],
   ])
-  assert.match(todos[2].detail, /CIN or GST/)
-  assert.match(todos[2].detail, /company email/)
+  assert.equal(todos[4].detail, 'New Guy · no email')
+  assert.match(todos[5].detail, /CIN or GST/)
+  assert.match(todos[5].detail, /company email/)
 })
 
 test('changes: new to-dos, created events and approvals', () => {

@@ -21,19 +21,25 @@ class AssistantTest {
     @Test
     fun todos() {
         val t = Assistant.todos(
-            listOf(withAc, noAc, sent, ready), people,
+            listOf(withAc, noAc, sent, ready),
+            people + Contact("p3", "a", "New Guy", "", "") + Contact("p4", "a", "Old", "", "", "o@alpha.in", crmContactId = "123"),
             listOf(
                 row("2026-12-09", "a"), row("2026-12-09", "b"), row("2026-12-08", "a", event = "EV1"),
                 row("2026-12-09", "a", "Cancelled"), row("2026-12-10", "a", ""), row("2026-12-11", "a"),
+                row("2026-12-07", "a", ""), row("2026-11-20", "a", ""),
             ),
             LocalDate.parse("2026-12-10"),
         )
         assertEquals(
-            listOf(TodoKind.Event to "Alpha", TodoKind.Hold to "Beta", TodoKind.Missing to "Beta", TodoKind.Approval to "Gamma", TodoKind.RawData to "Delta"),
+            listOf(
+                TodoKind.Report to "07-12-26", TodoKind.Event to "Alpha", TodoKind.Hold to "Beta", TodoKind.Event to "Alpha",
+                TodoKind.Contact to "Alpha", TodoKind.Missing to "Beta", TodoKind.Approval to "Gamma", TodoKind.RawData to "Delta",
+            ),
             t.map { it.kind to it.company },
         )
-        assertTrue(t[2].detail.contains("CIN or GST"))
-        assertTrue(t[2].detail.contains("company email"))
+        assertEquals("New Guy · no email", t[4].detail)
+        assertTrue(t[5].detail.contains("CIN or GST"))
+        assertTrue(t[5].detail.contains("company email"))
     }
 
     @Test
