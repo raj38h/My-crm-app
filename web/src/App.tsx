@@ -46,6 +46,11 @@ export default function App() {
   const [signedIn, setSignedIn] = useState(api.isSignedIn())
   const [tab, setTab] = useState<Tab>('plan')
   const [date, setDate] = useState(todayIso())
+  // The calendar day, kept current while the page stays open (overnight, or in a background tab).
+  const [today, setToday] = useState(todayIso())
+  /** How many visits are saved in the database for the chosen date (the plan on screen may be cleared). */
+  const [daySaved, setDaySaved] = useState(0)
+  const [contactsLoaded, setContactsLoaded] = useState(false)
   const [companies, setCompanies] = useState<Company[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
   const [plan, setPlan] = useState<Visit[]>([])
@@ -70,7 +75,7 @@ export default function App() {
   }, [say])
 
   const reloadCompanies = useCallback(() => run(async () => setCompanies(await api.companies())), [run])
-  const reloadContacts = useCallback(() => run(async () => setContacts(await api.contacts())), [run])
+  const reloadContacts = useCallback(() => run(async () => { setContacts(await api.contacts()); setContactsLoaded(true) }), [run])
 
   const reloadVisits = useCallback(() => run(async () => setAllRows(await api.allVisits())), [run])
 
@@ -81,14 +86,29 @@ export default function App() {
     reloadVisits()
   }, [signedIn, reloadCompanies, reloadContacts, reloadVisits])
 
-  const todos = useMemo(() => allRows ? assistantTodos(companies, contacts, allRows, todayIso()) : [], [companies, contacts, allRows])
+  // On a new day, a page still showing yesterday moves to today, so the morning plan isn't saved over yesterday's.
+  useEffect(() => {
+    const check = () => {
+      const t = todayIso()
+      if (t === today) return
+      setDate(d => (d === today ? t : d))
+      setToday(t)
+    }
+    const timer = window.setInterval(check, 60_000)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check) }
+  }, [today])
+
+  const todos = useMemo(() => allRows ? assistantTodos(companies, contacts, allRows, today) : [], [companies, contacts, allRows, today])
 
   // Browser alert for what changed since the last visit (new to-dos, events created, approvals).
   useEffect(() => {
-    if (!allRows || !companies.length) return
+    // Compare only once everything has loaded: a half-loaded list would make old to-dos look new.
+    if (!allRows || !companies.length || !contactsLoaded) return
     const KEY = 'assistant_seen'
     const raw = localStorage.getItem(KEY)
-    const lines = raw ? todoChanges(JSON.parse(raw) as TodoSeen[], todos) : []
+    const lines = raw ? todoChanges(JSON.parse(raw) as TodoSeen[], todos, companies, allRows) : []
     localStorage.setItem(KEY, JSON.stringify(todos.map(t => ({ key: t.key, kind: t.kind, company: t.company }))))
     if (lines.length && 'Notification' in window && Notification.permission === 'granted') {
       new Notification('CRM assistant', { body: lines.slice(0, 5).join('\n') + (lines.length > 5 ? `\n+${lines.length - 5} more` : ''), icon: '/icon.svg' })
@@ -103,6 +123,7 @@ export default function App() {
       setPlan(saved)
       setReport(saved)
       setSavedCount(saved.length)
+      setDaySaved(saved.length)
     })
   }, [signedIn, date, run])
 
@@ -140,7 +161,8 @@ export default function App() {
       const list = kind === 'plan' ? plan : reportRows
       await api.savePlan(date, list)
       const saved = await api.visitsFor(date)
-      setPlan(saved); setReport(saved); setSavedCount(saved.length)
+      // Start fresh after saving: the plan screen is cleared for the next plan; the saved one stays in History.
+      setPlan([]); setReport(saved); setSavedCount(0); setDaySaved(saved.length)
       setCompanies(await api.companies())
       setAllRows(await api.allVisits())
       if (send) {
@@ -193,7 +215,8 @@ export default function App() {
       <main className="main">
         {tab === 'plan' && (
           <PlanView
-            companies={companies} plan={plan} setPlan={setPlan} savedCount={savedCount}
+            companies={companies} plan={plan} setPlan={setPlan} savedCount={savedCount} daySaved={daySaved}
+            onOpenSaved={() => run(async () => { const saved = await api.visitsFor(date); setPlan(saved); setSavedCount(saved.length) })}
             onClear={() => { setPlan([]); setSavedCount(0) }} toggle={toggle} contactsFor={contactsFor} accountNo={accountNo}
             onAddCompany={name => run(async () => {
               await api.saveCompany({ ...emptyCompany(), name }, true)
@@ -228,6 +251,9 @@ export default function App() {
       {review && (
         <Modal title={review.kind === 'plan' ? 'Final plan' : 'Final report'} onClose={() => setReview(null)} wide>
           <p className="muted">Edit anything, then send.</p>
+          {review.kind === 'plan' && daySaved > 0 && savedCount === 0 && (
+            <p className="warn-text">{niceDate(date)} already has a saved plan ({daySaved} visit{daySaved === 1 ? '' : 's'}). Saving replaces it.</p>
+          )}
           <textarea className="final" value={review.text} onChange={e => setReview({ ...review, text: e.target.value })} />
           <div className="row gap end">
             <button className="btn soft" onClick={() => setReview({
@@ -275,7 +301,7 @@ function Login({ onDone }: { onDone: () => void }) {
 
 function PlanView(p: {
   companies: Company[]; plan: Visit[]; setPlan: (f: (v: Visit[]) => Visit[]) => void; toggle: (c: Company) => void
-  savedCount: number; onClear: () => void
+  savedCount: number; daySaved: number; onOpenSaved: () => void; onClear: () => void
   contactsFor: (id: string | null) => Contact[]; accountNo: (id: string | null) => string
   onAddCompany: (name: string) => void; onReview: () => void
 }) {
@@ -295,6 +321,12 @@ function PlanView(p: {
           <h2>Companies</h2>
           <span className="chip sun">{p.plan.length} selected</span>
         </div>
+        {p.plan.length === 0 && p.daySaved > 0 && (
+          <div className="note">
+            <span>{p.daySaved} visit{p.daySaved === 1 ? '' : 's'} already saved for this date.</span>
+            <button className="link" onClick={p.onOpenSaved}>Open saved plan</button>
+          </div>
+        )}
         {p.plan.length > 0 && (
           <div className="note">
             <span>{p.savedCount > 0
@@ -563,7 +595,7 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
 
   const exportSheet = (vertical: boolean) => p.run(async () => {
     const [prof, rows, cos] = await Promise.all([api.profile(), api.allVisits(), api.companies()])
-    const sheet = vertical ? verticalSheet(prof, cos, rows) : trackerSheet(cos, rows)
+    const sheet = vertical ? verticalSheet(prof, cos, rows, todayIso()) : trackerSheet(cos, rows, todayIso())
     const name = vertical ? `Key Accounts ${prof.quarter || 'List'} ${stamp}.xlsx` : `Visit Tracker ${stamp}.xlsx`
     download(name.replace(/\//g, '-'), buildXlsx([sheet]))
   })
@@ -652,6 +684,7 @@ function CompanyForm({ initial, contacts, onSave, onCancel, onDelete }: { initia
           <button key={t} className={'chip' + (c.ownership === t ? ' sel' : '')} onClick={() => setC({ ...c, ownership: c.ownership === t ? '' : t })}>{t[0] + t.slice(1).toLowerCase()}</button>)}
         </div>
       </Field>
+      <Field label="Annual revenue (INR)"><input className="input" inputMode="numeric" value={c.annualRevenue ?? ''} onChange={e => { const d = e.target.value.replace(/\D/g, '').slice(0, 15); setC({ ...c, annualRevenue: d ? Number(d) : null }) }} /></Field>
       <Field label="Number of employees"><input className="input" inputMode="numeric" value={c.employees ?? ''} onChange={e => { const d = e.target.value.replace(/\D/g, '').slice(0, 7); setC({ ...c, employees: d ? Number(d) : null }) }} /></Field>
       {f('website', 'Website')}
       <div className="grid2">

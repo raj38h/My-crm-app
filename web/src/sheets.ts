@@ -3,10 +3,29 @@ import { num, txt, type XCell, type XSheet } from './xlsx.ts'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-function visitsByCompany(visits: VisitRow[]): Map<string, VisitRow[]> {
+const QUARTERS: Record<string, [number, number]> = { AMJ: [4, 0], JAS: [7, 0], OND: [10, 0], JFM: [1, 1] }
+
+/**
+ * First and last day of the quarter named in the sheet settings, e.g. "Q3 OND (26-27)" -> 2026-10-01..2026-12-31.
+ * The year is the Indian financial year (April to March). null when the name has no quarter and year.
+ */
+export function quarterRange(q: string): [string, string] | null {
+  const m = q.toUpperCase().match(/\b(JFM|AMJ|JAS|OND)\b/)
+  const y = q.match(/(\d{2})\s*-\s*(\d{2})/)
+  if (!m || !y) return null
+  const [month, plus] = QUARTERS[m[1]]
+  const year = 2000 + Number(y[1]) + plus
+  const end = new Date(Date.UTC(year, month + 2, 0)).getUTCDate()
+  const mm = (n: number) => String(n).padStart(2, '0')
+  return [`${year}-${mm(month)}-01`, `${year}-${mm(month + 2)}-${end}`]
+}
+
+/** Visits that happened (not cancelled, not still in the future), grouped by company, one per day. */
+function visitsByCompany(visits: VisitRow[], today: string, range: [string, string] | null = null): Map<string, VisitRow[]> {
   const m = new Map<string, VisitRow[]>()
   for (const v of visits) {
-    if (NOT_HELD.has(v.status)) continue
+    if (NOT_HELD.has(v.status) || v.date > today) continue
+    if (range && (v.date < range[0] || v.date > range[1])) continue
     const k = v.companyId ?? 'name:' + v.companyName.toLowerCase()
     if (!m.has(k)) m.set(k, [])
     m.get(k)!.push(v)
@@ -19,7 +38,7 @@ function visitsByCompany(visits: VisitRow[]): Map<string, VisitRow[]> {
 }
 
 /** The key account ("vertical") sheet, same columns as Raj's quarter sheet. */
-export function verticalSheet(profile: Profile, companies: Company[], visits: VisitRow[]): XSheet {
+export function verticalSheet(profile: Profile, companies: Company[], visits: VisitRow[], today: string): XSheet {
   const q = profile.quarter || 'Quarter'
   const rows: XCell[][] = []
   rows.push([
@@ -29,7 +48,8 @@ export function verticalSheet(profile: Profile, companies: Company[], visits: Vi
     'MONTH PLAN', 'FIRST MEETING DATE', 'ACTION/STATUS', 'SECOND MEETING DATE', 'ACTION/STATUS',
     'THIRD MEETING DATE', 'ACTION/STATUS',
   ].map(h => txt(h, 1)))
-  const byCo = visitsByCompany(visits)
+  // Meetings of the sheet's quarter only, so a new quarter starts with empty meeting columns.
+  const byCo = visitsByCompany(visits, today, quarterRange(q))
   const sorted = [...companies].sort((a, b) =>
     (a.sr ?? Number.MAX_SAFE_INTEGER) - (b.sr ?? Number.MAX_SAFE_INTEGER) || a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
   sorted.forEach((c, i) => {
@@ -52,7 +72,7 @@ export function verticalSheet(profile: Profile, companies: Company[], visits: Vi
 }
 
 /** The visit tracker: one row per visited account, up to three visits with contact & designation. */
-export function trackerSheet(companies: Company[], visits: VisitRow[]): XSheet {
+export function trackerSheet(companies: Company[], visits: VisitRow[], today: string): XSheet {
   const rows: XCell[][] = []
   rows.push([
     txt('', 1), txt('', 1), txt('', 1),
@@ -66,7 +86,7 @@ export function trackerSheet(companies: Company[], visits: VisitRow[]): XSheet {
     txt('Opportunity ID To be updated after the 3rd visit, if opp received', 1), txt('Reason', 1),
   ])
   const byId = new Map(companies.map(c => [c.id, c]))
-  const groups = [...visitsByCompany(visits).values()].sort((a, b) => a[0].date.localeCompare(b[0].date))
+  const groups = [...visitsByCompany(visits, today).values()].sort((a, b) => a[0].date.localeCompare(b[0].date))
   groups.forEach((v, i) => {
     const co = v[0].companyId ? byId.get(v[0].companyId) : undefined
     const cell = (k: number) => {

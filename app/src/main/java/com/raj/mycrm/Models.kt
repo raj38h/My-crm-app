@@ -71,6 +71,8 @@ data class Visit(
     val department: String = "",
     /** Set when the visit is in the CRM as an Event. */
     val crmEventId: String = "",
+    /** Database row id; blank for a visit not saved yet. */
+    val id: String = "",
 ) {
     fun toJson(planDate: String, seq: Int): JSONObject = JSONObject().apply {
         put("plan_date", planDate)
@@ -90,7 +92,7 @@ data class Visit(
         put("contact_phone", contactPhone)
         put("contact_email", contactEmail)
         put("department", department)
-        put("crm_event_id", crmEventId.ifBlank { null } ?: JSONObject.NULL)
+        // crm_event_id is never sent: only the CRM run sets it, so a save from an old copy can't wipe it.
     }
 
     companion object {
@@ -120,6 +122,7 @@ data class Visit(
             contactEmail = o.str("contact_email"),
             department = o.str("department"),
             crmEventId = o.str("crm_event_id"),
+            id = o.str("id"),
         )
     }
 }
@@ -193,16 +196,51 @@ fun emailProblem(email: String): String? {
     return null
 }
 
-/** What is still missing before a Raw Data record can be created in the CRM. */
+/** What is still missing before a Raw Data record can be created in the CRM (the CRM's required fields). */
 fun rawDataMissing(c: Company, contacts: List<Contact>): List<String> {
     val out = mutableListOf<String>()
     if (c.cin.isBlank() && c.gstin.isBlank()) out += "CIN or GST"
-    if (contacts.none { it.email.isNotBlank() && emailProblem(it.email) == null }) out += "contact with company email"
+    val p = contacts.firstOrNull { it.email.isNotBlank() && emailProblem(it.email) == null }
+    if (p == null) out += "contact with company email"
+    else {
+        if (p.phone.isBlank()) out += "contact mobile"
+        if (p.designation.isBlank()) out += "contact title"
+    }
     if (c.industry.isBlank()) out += "industry"
+    if (c.subIndustry.isBlank()) out += "sub-industry"
+    if (c.ownership.isBlank()) out += "ownership"
+    if ((c.annualRevenue ?: 0) <= 0) out += "annual revenue"
     if ((c.employees ?: 0) <= 0) out += "number of employees"
+    if (c.website.isBlank()) out += "website"
     if (c.city.isBlank()) out += "city"
     if (c.pincode.isBlank()) out += "PIN code"
     return out
+}
+
+/**
+ * The day the Assistant started. Visits before it with no report status are taken to be in the CRM
+ * already (events were made by hand then), so they never turn into "Create CRM event" to-dos.
+ */
+val ASSISTANT_START: java.time.LocalDate = java.time.LocalDate.of(2026, 12, 10)
+
+/** A contact to add (id blank) or update from a visit: its person, with the details typed on the plan or report. */
+data class ContactChange(val id: String, val fields: Map<String, String>)
+
+fun contactChange(v: Visit, people: List<Contact>): ContactChange? {
+    val name = v.contactName.trim()
+    val companyId = v.companyId
+    if (companyId == null || name.isEmpty()) return null
+    val fields = linkedMapOf<String, String>()
+    fun set(k: String, value: String) { if (value.isNotBlank()) fields[k] = value.trim() }
+    set("designation", v.designation)
+    set("phone", v.contactPhone)
+    if (emailProblem(v.contactEmail) == null) set("email", v.contactEmail)
+    set("department", v.department)
+    val p = people.firstOrNull { it.companyId == companyId && it.name.trim().equals(name, true) }
+        ?: return ContactChange("", linkedMapOf("company_id" to companyId, "name" to name) + fields)
+    val cur = mapOf("designation" to p.designation, "phone" to p.phone, "email" to p.email, "department" to p.department)
+    fields.entries.removeAll { (k, value) -> cur[k] == value }
+    return if (fields.isNotEmpty() && p.id.isNotBlank()) ContactChange(p.id, fields) else null
 }
 
 /** Where a company stands for the CRM: an account, Raw Data waiting for approval, Raw Data to create, or no contact yet. */

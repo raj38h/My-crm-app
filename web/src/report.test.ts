@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { planText, reportText } from './report.ts'
 import { visitFromCompany, emptyCompany } from './model.ts'
-import { verticalSheet, trackerSheet } from './sheets.ts'
+import { verticalSheet, trackerSheet, quarterRange } from './sheets.ts'
 import { buildXlsx } from './xlsx.ts'
 
 const acme = { ...emptyCompany(), id: 'c1', name: 'Acme Ltd', crmAccountNo: 'ACC1', sr: 1 }
@@ -31,14 +31,28 @@ test('sheets skip visits that did not happen', () => {
     { date: '2026-12-10', companyId: 'c1', companyName: 'Acme Ltd', stage: 'Demo', contact: 'A', designation: 'M', status: 'Visited', feedback: 'ok' },
     { date: '2026-12-11', companyId: 'c1', companyName: 'Acme Ltd', stage: 'Demo', contact: 'A', designation: 'M', status: 'Cancelled', feedback: '' },
   ]
-  const v = verticalSheet({ empId: '1', ownerName: 'O', quarter: 'Q3' }, [acme], rows)
+  const v = verticalSheet({ empId: '1', ownerName: 'O', quarter: 'Q3' }, [acme], rows, '2026-12-31')
   assert.equal(v.rows.length, 2)
   assert.equal(v.rows[1][14].text, '10-12-2026')
   assert.equal(v.rows[1][16].text, '')
-  const t = trackerSheet([acme], rows)
+  const t = trackerSheet([acme], rows, '2026-12-31')
   assert.equal(t.rows.length, 3)
   const bytes = buildXlsx([v, t])
   assert.equal(bytes[0], 0x50) // "PK" zip header
+})
+
+test('vertical sheet: only this quarter and nothing still to come', () => {
+  const rows = [
+    { date: '2026-09-20', companyId: 'c1', companyName: 'Acme Ltd', stage: 'Demo', contact: 'A', designation: 'M', status: 'Held', feedback: '' },
+    { date: '2026-10-05', companyId: 'c1', companyName: 'Acme Ltd', stage: 'Demo', contact: 'A', designation: 'M', status: 'Held', feedback: '' },
+    { date: '2026-12-20', companyId: 'c1', companyName: 'Acme Ltd', stage: 'Demo', contact: 'A', designation: 'M', status: '', feedback: '' },
+  ]
+  const v = verticalSheet({ empId: '1', ownerName: 'O', quarter: 'Q3 OND (26-27)' }, [acme], rows, '2026-12-10')
+  assert.equal(v.rows[1][14].text, '05-10-2026')
+  assert.equal(v.rows[1][16].text, '')
+  assert.deepEqual(quarterRange('Q4 JFM (26-27)'), ['2027-01-01', '2027-03-31'])
+  assert.deepEqual(quarterRange('Q2 JAS (26-27)'), ['2026-07-01', '2026-09-30'])
+  assert.equal(quarterRange('Q3'), null)
 })
 
 import { emailProblem } from './model.ts'

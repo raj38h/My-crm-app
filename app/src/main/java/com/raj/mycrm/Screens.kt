@@ -432,6 +432,22 @@ fun PlanScreen(state: AppState) {
                     }
                 }
             }
+            if (state.visits.isEmpty() && state.daySaved > 0) item {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = x.primarySoft,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${state.daySaved} visit${if (state.daySaved == 1) "" else "s"} already saved for this date.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { state.openSaved() }) { Text("Open saved plan") }
+                    }
+                }
+            }
             if (state.savedCount == 0 && state.visits.isNotEmpty()) item {
                 TextButton(onClick = { state.clearSelection() }, modifier = Modifier.padding(horizontal = 8.dp)) {
                     Icon(Icons.Filled.Close, null)
@@ -843,6 +859,8 @@ fun CompaniesScreen(state: AppState) {
                                 label = { Text(t.lowercase().replaceFirstChar { it.uppercase() }) }, shape = pill)
                         }
                     }
+                    AppField(c.annualRevenue?.toString() ?: "", { t -> c = c.copy(annualRevenue = t.filter { it.isDigit() }.take(15).toLongOrNull()) }, "Annual revenue (INR)",
+                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
                     AppField(c.employees?.toString() ?: "", { t -> c = c.copy(employees = t.filter { it.isDigit() }.take(7).toIntOrNull()) }, "Number of employees",
                         keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
                     AppField(c.website, { c = c.copy(website = it) }, "Website", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
@@ -1233,6 +1251,12 @@ fun ReviewScreen(state: AppState) {
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             Busy(state)
+            if (!state.reviewingReport && state.daySaved > 0 && state.savedCount == 0) Text(
+                "${state.date.format(dayFormat)} already has a saved plan (${state.daySaved} visit${if (state.daySaved == 1) "" else "s"}). Saving replaces it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
             OutlinedTextField(
                 value = state.finalText,
                 onValueChange = { state.finalText = it },

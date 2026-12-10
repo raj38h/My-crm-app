@@ -64,6 +64,7 @@ supabase/migrations/ schema, in order
   - `profile`: emp_id, owner_name, quarter
 - To change the schema, add `supabase/migrations/<timestamp>_<name>.sql` (idempotent: `add column if not exists`), run it in the dashboard SQL editor, then push the code.
 - Email confirmation is on for sign-up.
+- Saving a plan or report updates that day's visit rows in place (matched by row id, else company), adds new ones, then deletes dropped ones. It never writes `crm_event_id`: only the CRM run sets it. It also adds the visit's contact to `contacts` (new people only at companies without an A/C ID).
 
 ## Vtiger CRM rules (phase 2: Claude enters data in the CRM)
 

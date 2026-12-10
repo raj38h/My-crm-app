@@ -66,6 +66,8 @@ object Assistant {
             if (v.date.isAfter(today) || (v.status.isBlank() && !v.date.isBefore(weekAgo))) continue
             val c = v.companyId?.let { byId[it] }
             val kind = if (c != null && c.crmAccountNo.isNotBlank()) TodoKind.Event else TodoKind.Hold
+            // Before the Assistant, events were made by hand: an old visit with no status is already in the CRM.
+            if (kind == TodoKind.Event && v.status.isBlank() && v.date.isBefore(ASSISTANT_START)) continue
             val key = "${if (kind == TodoKind.Event) "event" else "hold"}|${v.companyId ?: v.companyName.lowercase()}|${v.date}"
             if (!seen.add(key)) continue
             val why = when {
@@ -98,15 +100,21 @@ object Assistant {
         return out
     }
 
-    /** Lines for a notification: events created, Raw Data approved and new to-dos since the last check. */
-    fun changes(prev: List<TodoSeen>, now: List<Todo>): List<String> {
+    /**
+     * Lines for a notification: events created, Raw Data approved and new to-dos since the last check.
+     * "Event created" only when the visit now has a CRM event, and "approved" only when the company now has
+     * an A/C ID, so a visit marked Not Held or a removed company doesn't read as done.
+     */
+    fun changes(prev: List<TodoSeen>, now: List<Todo>, companies: List<Company>, visits: List<VisitRow>): List<String> {
         val before = prev.map { it.key }.toSet()
         val after = now.map { it.key }.toSet()
+        val withEvent = visits.filter { it.crmEventId.isNotBlank() }.map { "event|${it.companyId ?: it.companyName.lowercase()}|${it.date}" }.toSet()
+        val withAc = companies.filter { it.crmAccountNo.isNotBlank() }.map { "approval|${it.id}" }.toSet()
         val out = mutableListOf<String>()
         for (p in prev) {
             if (p.key in after) continue
-            if (p.kind == TodoKind.Event) out += "Event created: ${p.company}"
-            if (p.kind == TodoKind.Approval) out += "Raw Data approved: ${p.company}"
+            if (p.kind == TodoKind.Event && p.key in withEvent) out += "Event created: ${p.company}"
+            if (p.kind == TodoKind.Approval && p.key in withAc) out += "Raw Data approved: ${p.company}"
         }
         for (t in now) if (t.key !in before && t.kind != TodoKind.Hold) out += "${t.kind.title}: ${t.company}"
         return out
@@ -140,12 +148,14 @@ object Assistant {
     /** Compares with the last check and shows a notification for what changed. The first check only remembers. */
     suspend fun check(context: Context, api: SupabaseApi) {
         if (!api.isSignedIn) return
-        val now = todos(api.companies(), api.contacts(), api.allVisits(), LocalDate.now())
+        val companies = api.companies()
+        val visits = api.allVisits()
+        val now = todos(companies, api.contacts(), visits, LocalDate.now())
         val prefs = context.getSharedPreferences("assistant", Context.MODE_PRIVATE)
         val prev = prefs.getString("seen", null)
         prefs.edit().putString("seen", seenToJson(now)).apply()
         if (prev == null) return
-        val lines = changes(seenFromJson(prev), now)
+        val lines = changes(seenFromJson(prev), now, companies, visits)
         if (lines.isNotEmpty()) notify(context, lines)
     }
 

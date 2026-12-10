@@ -35,6 +35,8 @@ export interface Contact {
 }
 
 export interface Visit {
+  /** Database row id; '' for a visit not saved yet. */
+  id?: string
   companyId: string | null
   companyName: string
   customerType: string
@@ -123,7 +125,7 @@ export function contactFromJson(o: any): Contact {
 
 export function visitFromJson(o: any): Visit {
   return {
-    companyId: o.company_id ?? null, companyName: s(o.company_name), customerType: s(o.customer_type) || 'Existing',
+    id: s(o.id), companyId: o.company_id ?? null, companyName: s(o.company_name), customerType: s(o.customer_type) || 'Existing',
     visitStage: s(o.visit_stage), meetingTime: s(o.meeting_time), contactName: s(o.contact_name), designation: s(o.designation),
     consultant: s(o.consultant), status: s(o.status), feedback: s(o.feedback), nextAction: s(o.next_action),
     nextDate: s(o.next_date), contactPhone: s(o.contact_phone), contactEmail: s(o.contact_email),
@@ -137,7 +139,7 @@ export function visitToJson(v: Visit, planDate: string, seq: number) {
     visit_stage: v.visitStage, meeting_time: v.meetingTime, contact_name: v.contactName, designation: v.designation,
     consultant: v.consultant, status: v.status, feedback: v.feedback, next_action: v.nextAction, next_date: v.nextDate,
     contact_phone: v.contactPhone, contact_email: v.contactEmail, department: v.department,
-    crm_event_id: v.crmEventId || null,
+    // crm_event_id is never sent: only the CRM run sets it, so a save from an old copy can't wipe it.
   }
 }
 
@@ -150,8 +152,7 @@ export function dmyLong(iso: string) {
   const [y, m, d] = iso.split('-')
   return `${d}-${m}-${y}`
 }
-export function todayIso() {
-  const d = new Date()
+export function todayIso(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
@@ -175,17 +176,32 @@ export function emailProblem(email: string): string | null {
   return null
 }
 
-/** What is still missing before a Raw Data record can be created in the CRM. */
+/** What is still missing before a Raw Data record can be created in the CRM (the CRM's required fields). */
 export function rawDataMissing(c: Company, contacts: Contact[]): string[] {
   const out: string[] = []
   if (!c.cin.trim() && !c.gstin.trim()) out.push('CIN or GST')
-  if (!contacts.some(p => p.email.trim() && !emailProblem(p.email))) out.push('contact with company email')
+  const p = contacts.find(x => x.email.trim() && !emailProblem(x.email))
+  if (!p) out.push('contact with company email')
+  else {
+    if (!p.phone.trim()) out.push('contact mobile')
+    if (!p.designation.trim()) out.push('contact title')
+  }
   if (!c.industry.trim()) out.push('industry')
+  if (!c.subIndustry.trim()) out.push('sub-industry')
+  if (!c.ownership.trim()) out.push('ownership')
+  if (!c.annualRevenue || c.annualRevenue <= 0) out.push('annual revenue')
   if (!c.employees || c.employees <= 0) out.push('number of employees')
+  if (!c.website.trim()) out.push('website')
   if (!c.city.trim()) out.push('city')
   if (!c.pincode.trim()) out.push('PIN code')
   return out
 }
+
+/**
+ * The day the Assistant started. Visits before it with no report status are taken to be in the CRM
+ * already (events were made by hand then), so they never turn into "Create CRM event" to-dos.
+ */
+export const ASSISTANT_START = '2026-12-10'
 
 /** Where a company stands for the CRM: '' when it has an account. */
 export function rawDataState(c: Company, contacts: Contact[]): string {
@@ -195,3 +211,20 @@ export function rawDataState(c: Company, contacts: Contact[]): string {
 }
 
 export const COMPANY_FILTERS = ['All', 'Raw Data pending', 'Awaiting approval', 'No A/C ID']
+
+/** The contact to add or update from a visit: its person, with the details typed on the plan or report. */
+export function contactChange(v: Visit, people: Contact[]): { id: string; fields: Record<string, string> } | null {
+  const name = v.contactName.trim()
+  if (!v.companyId || !name) return null
+  const fields: Record<string, string> = {}
+  const set = (k: string, val: string) => { if (val.trim()) fields[k] = val.trim() }
+  set('designation', v.designation)
+  set('phone', v.contactPhone)
+  if (!emailProblem(v.contactEmail)) set('email', v.contactEmail)
+  set('department', v.department)
+  const p = people.find(x => x.companyId === v.companyId && x.name.trim().toLowerCase() === name.toLowerCase())
+  if (!p) return { id: '', fields: { company_id: v.companyId, name, ...fields } }
+  const cur: Record<string, string> = { designation: p.designation, phone: p.phone, email: p.email, department: p.department }
+  for (const k of Object.keys(fields)) if (fields[k] === cur[k]) delete fields[k]
+  return Object.keys(fields).length && p.id ? { id: p.id, fields } : null
+}

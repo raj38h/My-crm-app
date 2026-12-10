@@ -55,7 +55,6 @@ class SupabaseApi(context: Context) {
             .commit() // write now, so a closed app never loses a rotated refresh token
     }
 
-    private val refreshLock = Any()
 
     /**
      * Gets a fresh access token. One refresh at a time: Supabase refresh tokens are single-use,
@@ -126,6 +125,7 @@ class SupabaseApi(context: Context) {
             .put("city", c.city.trim().uppercase())
             .put("pincode", c.pincode.trim())
             .put("employees", c.employees ?: JSONObject.NULL)
+            .put("annual_revenue", c.annualRevenue ?: JSONObject.NULL)
         if (isNew) request("POST", "/rest/v1/companies", o.toString())
         else request("PATCH", "/rest/v1/companies?id=eq.${c.id}", o.toString())
     }
@@ -152,11 +152,17 @@ class SupabaseApi(context: Context) {
         return if (arr.length() > 0) Visit.fromJson(arr.getJSONObject(0)) else null
     }
 
+    /** Every saved visit, read page by page (Supabase sends at most 1,000 rows at a time). */
     suspend fun allVisits(): List<VisitRow> {
-        val res = request("GET", "/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department,crm_event_id&order=plan_date.asc,seq.asc")
-        val arr = JSONArray(res)
-        return (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
+        val all = mutableListOf<JSONObject>()
+        var from = 0
+        while (true) {
+            val arr = JSONArray(request("GET", "/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department,crm_event_id&order=plan_date.asc,seq.asc,id.asc&limit=$PAGE&offset=$from"))
+            for (i in 0 until arr.length()) all += arr.getJSONObject(i)
+            if (arr.length() < PAGE) break
+            from += PAGE
+        }
+        return all.map { o ->
             VisitRow(
                 java.time.LocalDate.parse(o.getString("plan_date")),
                 if (o.isNull("company_id")) null else o.getString("company_id"),
@@ -185,23 +191,58 @@ class SupabaseApi(context: Context) {
         return (0 until arr.length()).map { Visit.fromJson(arr.getJSONObject(it)) }
     }
 
-    /** Replaces the day's plan with these visits and remembers contacts on each company.
-     *  Each visit keeps its CRM event id, so a re-saved day doesn't lose its events or duplicate them. */
+    /**
+     * Saves the day's plan or report. Visits already saved are updated in place (matched by row id, else by company),
+     * new ones are added, and only then are dropped ones deleted, so a lost connection never wipes the day.
+     * The CRM event link is never written here, so the CRM run's links survive any save.
+     * Also keeps each company's contact and the Contacts list up to date (same as the web app).
+     */
     suspend fun savePlan(date: String, visits: List<Visit>) {
-        request("DELETE", "/rest/v1/visits?plan_date=eq.$date")
-        if (visits.isNotEmpty()) {
-            val arr = JSONArray()
-            visits.forEachIndexed { i, v -> arr.put(v.toJson(date, i + 1)) }
-            request("POST", "/rest/v1/visits", arr.toString())
+        val arr = JSONArray(request("GET", "/rest/v1/visits?select=id,company_id,company_name&plan_date=eq.$date&order=seq.asc"))
+        data class Row(val id: String, val companyId: String?, val name: String)
+        val free = (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            Row(o.getString("id"), if (o.isNull("company_id")) null else o.getString("company_id"), o.optString("company_name"))
+        }.toMutableList()
+        fun take(v: Visit): String? {
+            var i = if (v.id.isNotBlank()) free.indexOfFirst { it.id == v.id } else -1
+            if (i < 0) i = free.indexOfFirst {
+                if (v.companyId != null) it.companyId == v.companyId else it.companyId == null && it.name.equals(v.companyName, true)
+            }
+            return if (i < 0) null else free.removeAt(i).id
+        }
+        val added = JSONArray()
+        visits.forEachIndexed { i, v ->
+            val id = take(v)
+            val row = v.toJson(date, i + 1)
+            if (id != null) request("PATCH", "/rest/v1/visits?id=eq.$id", row.toString()) else added.put(row)
+        }
+        if (added.length() > 0) request("POST", "/rest/v1/visits", added.toString())
+        if (free.isNotEmpty()) request("DELETE", "/rest/v1/visits?id=in.(${free.joinToString(",") { it.id }})")
+
+        val named = visits.filter { it.companyId != null && it.contactName.isNotBlank() }
+        val people: MutableList<Contact> = if (named.isEmpty()) mutableListOf() else contacts().toMutableList()
+        // New people are added only where the company has no A/C ID yet (they make its Raw Data). At CRM accounts a
+        // typed name may just be spelt differently from the CRM contact, so only an exact match is updated there.
+        val withAc: Set<String> = if (named.isEmpty()) emptySet() else JSONArray(request("GET",
+            "/rest/v1/companies?select=id&crm_account_no=neq.&id=in.(${named.mapNotNull { it.companyId }.distinct().joinToString(",")})")).let { a ->
+            (0 until a.length()).map { a.getJSONObject(it).getString("id") }.toSet()
         }
         for (v in visits) {
             val id = v.companyId ?: continue
-            val o = JSONObject()
-                .put("customer_type", v.customerType)
-                .put("contact_name", v.contactName.trim())
-                .put("designation", v.designation.trim())
-                .put("consultant", v.consultant.trim())
+            // Only filled-in values: a blank visit field never wipes what the company already has.
+            val o = JSONObject().put("customer_type", v.customerType)
+            if (v.contactName.isNotBlank()) o.put("contact_name", v.contactName.trim())
+            if (v.designation.isNotBlank()) o.put("designation", v.designation.trim())
+            if (v.consultant.isNotBlank()) o.put("consultant", v.consultant.trim())
             request("PATCH", "/rest/v1/companies?id=eq.$id", o.toString())
+            val change = contactChange(v, people) ?: continue
+            if (change.id.isNotBlank()) {
+                request("PATCH", "/rest/v1/contacts?id=eq.${change.id}", JSONObject(change.fields).toString())
+            } else if (id !in withAc) {
+                request("POST", "/rest/v1/contacts", JSONObject(change.fields).toString())
+                people += Contact("", id, v.contactName.trim(), "", "")
+            }
         }
     }
 
@@ -271,5 +312,11 @@ class SupabaseApi(context: Context) {
 
     companion object {
         fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+        /** Shared by every SupabaseApi (the app and the background check), so only one refresh runs at a time. */
+        private val refreshLock = Any()
+
+        /** Supabase sends at most 1,000 rows per request. */
+        private const val PAGE = 1000
     }
 }

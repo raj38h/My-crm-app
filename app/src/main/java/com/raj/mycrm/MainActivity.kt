@@ -38,6 +38,21 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
     var screen by mutableStateOf(if (api.isSignedIn) Screen.Plan else Screen.Login)
     var busy by mutableStateOf(false)
     var date by mutableStateOf(LocalDate.now())
+
+    /** The calendar day when the app last looked; see [onResume]. */
+    private var today = LocalDate.now()
+
+    /** On a new day, an app still showing yesterday moves to today, so the morning plan isn't saved over yesterday's. */
+    fun onResume() {
+        val now = LocalDate.now()
+        if (now == today) return
+        val wasToday = date == today
+        today = now
+        if (wasToday && screen != Screen.Login) changeDate(now)
+    }
+
+    /** How many visits are saved in the database for [date] (the plan on screen may have been cleared). */
+    var daySaved by mutableStateOf(0)
     val companies = mutableStateListOf<Company>()
     val visits = mutableStateListOf<Visit>() // selected visits, in report order
     val contacts = mutableStateListOf<Contact>()
@@ -126,7 +141,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         val rows = api.allVisits()
         val list = api.companies()
         companies.clear(); companies.addAll(list)
-        val sheet = if (vertical) Sheets.vertical(profile, list, rows) else Sheets.tracker(list, rows)
+        val sheet = if (vertical) Sheets.vertical(profile, list, rows, LocalDate.now()) else Sheets.tracker(list, rows, LocalDate.now())
         val stamp = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy"))
         val name = if (vertical) "Key Accounts ${profile.quarter.ifBlank { "List" }} $stamp.xlsx" else "Visit Tracker $stamp.xlsx"
         val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
@@ -183,6 +198,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         val saved = api.visitsFor(date.toString())
         visits.clear(); visits.addAll(saved)
         savedCount = saved.size
+        daySaved = saved.size
         val people = try { api.contacts() } catch (e: ApiException) { emptyList() }
         contacts.clear(); contacts.addAll(people)
         refreshRows()
@@ -206,8 +222,12 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
             val saved = api.visitsFor(d.toString())
             visits.clear(); visits.addAll(saved)
             savedCount = saved.size
+            daySaved = saved.size
         }
     }
+
+    /** Puts the plan saved for this date back on screen, to change it. */
+    fun openSaved() = changeDate(date)
 
     /** How many visits came from a plan already saved for this date (shown so it isn't a surprise). */
     var savedCount by mutableStateOf(0)
@@ -298,24 +318,27 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
     /** Saves the plan, then opens WhatsApp with the (edited) report ready to send. */
     fun saveAndShare() = task {
         val text = finalText.ifBlank { if (reviewingReport) eveningText() else reportText() }
-        api.savePlan(date.toString(), visits.toList())
-        val list = api.companies()
-        companies.clear(); companies.addAll(list)
-        savedCount = visits.size
-        refreshRows()
+        afterSave()
         screen = Screen.Plan
         shareToWhatsApp(text)
     }
 
     /** Saves without opening WhatsApp, e.g. for back-dated visits. */
     fun saveOnly() = task {
-        api.savePlan(date.toString(), visits.toList())
-        val list = api.companies()
-        companies.clear(); companies.addAll(list)
-        savedCount = visits.size
-        refreshRows()
+        afterSave()
         screen = Screen.Plan
         toast(if (reviewingReport) "Report saved" else "Plan saved for ${date.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy"))}")
+    }
+
+    /** Saves the day, then starts fresh: the plan screen is cleared for the next plan (the saved one is in History). */
+    private suspend fun afterSave() {
+        api.savePlan(date.toString(), visits.toList())
+        daySaved = visits.size
+        companies.clear(); companies.addAll(api.companies())
+        contacts.clear(); contacts.addAll(api.contacts())
+        refreshRows()
+        visits.clear()
+        savedCount = 0
     }
 
     // ---------- History ----------
@@ -373,6 +396,13 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
 }
 
 class MainActivity : ComponentActivity() {
+    private var state: AppState? = null
+
+    override fun onResume() {
+        super.onResume()
+        state?.onResume()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -381,19 +411,20 @@ class MainActivity : ComponentActivity() {
         val openAssistant = intent?.getStringExtra("open") == "assistant"
         setContent {
             VisitPlanTheme {
-                Surface(color = MaterialTheme.colorScheme.background) { App(api, openAssistant) }
+                Surface(color = MaterialTheme.colorScheme.background) { App(api, openAssistant) { state = it } }
             }
         }
     }
 }
 
 @Composable
-fun App(api: SupabaseApi, openAssistant: Boolean = false) {
+fun App(api: SupabaseApi, openAssistant: Boolean = false, onState: (AppState) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val state = remember {
         AppState(api, scope, context.applicationContext).also { if (openAssistant && api.isSignedIn) it.screen = Screen.Assistant }
     }
+    LaunchedEffect(state) { onState(state) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
         state.checkUpdate()
