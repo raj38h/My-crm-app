@@ -34,15 +34,55 @@ class AssistantTest {
         assertEquals(
             listOf(
                 TodoKind.Report to "07-12-26", TodoKind.Event to "Alpha", TodoKind.Hold to "Beta", TodoKind.Event to "Alpha", TodoKind.Hold to "Beta",
-                TodoKind.Contact to "Alpha", TodoKind.Missing to "Beta", TodoKind.Approval to "Gamma", TodoKind.RawData to "Delta",
+                TodoKind.Contact to "Alpha", TodoKind.Approval to "Gamma", TodoKind.Missing to "Beta", TodoKind.RawData to "Delta",
             ),
             t.map { it.kind to it.company },
         )
         assertEquals("21-11-26 · FOLLOWUP", t[3].detail)
         assertEquals("New Guy · no email", t[5].detail)
-        assertTrue(t[6].detail.contains("CIN or GST"))
-        assertTrue(t[6].detail.contains("company email"))
-        assertTrue(t[6].detail.contains("annual revenue"))
+        assertTrue(t[7].detail.startsWith("B · Needs"))
+        assertTrue(t[7].detail.contains("CIN or GST"))
+        assertTrue(t[7].detail.contains("company email"))
+        assertTrue(t[7].detail.contains("annual revenue"))
+        assertEquals("D · Ready to file", t[8].detail)
+    }
+
+    @Test
+    fun rawDataPerContactNewestFirstAndLate() {
+        val d = LocalDate::parse
+        val ppl = listOf(
+            Contact("x1", "d", "Old one", "IT HEAD", "1", "x1@delta.in", createdAt = d("2026-12-05")),
+            Contact("x2", "d", "New one", "", "1", "x2@delta.in", createdAt = d("2026-12-10")),
+            Contact("x3", "d", "Filed", "", "", crmContactId = "raw:RD1", createdAt = d("2026-12-01")),
+            Contact("x4", "c", "At sent company", "", "", createdAt = d("2026-12-01")),
+            Contact("x5", "a", "Has account", "", "", crmContactId = "9", createdAt = d("2026-12-01")),
+        )
+        val raw = Assistant.todos(listOf(withAc, sent, ready), ppl, emptyList(), d("2026-12-11"))
+            .filter { it.kind == TodoKind.RawData || it.kind == TodoKind.Missing }
+        assertEquals(
+            listOf(
+                Triple(TodoKind.Missing, "New one · added 10-12-26, 1 day · Needs contact title", false),
+                Triple(TodoKind.RawData, "Old one · added 05-12-26, 6 days · Ready to file", true),
+            ),
+            raw.map { Triple(it.kind, it.detail, it.late) },
+        )
+        // A to-do that turns late is announced once.
+        assertEquals(listOf("Raw Data over 3 days: Delta"), Assistant.changes(raw.map { TodoSeen(it.key, it.kind, it.company) }, raw, listOf(ready), emptyList()))
+        assertEquals(emptyList<String>(), Assistant.changes(raw.map { TodoSeen(it.key, it.kind, it.company, it.late) }, raw, listOf(ready), emptyList()))
+        // The seen list keeps the late mark across checks.
+        assertEquals(raw.map { it.late }, Assistant.seenFromJson(Assistant.seenToJson(raw)).map { it.late })
+    }
+
+    @Test
+    fun syncState() {
+        val t = LocalDate.parse("2026-12-11")
+        assertEquals("In CRM", Assistant.syncState(row("2026-12-10", "a", event = "EV1"), "ACC1", t))
+        assertEquals("Waiting", Assistant.syncState(row("2026-12-10", "a"), "ACC1", t))
+        assertEquals("Needs A/C ID", Assistant.syncState(row("2026-12-10", "b"), "", t))
+        assertEquals("Report first", Assistant.syncState(row("2026-12-10", "a", ""), "ACC1", t))
+        assertEquals("", Assistant.syncState(row("2026-12-10", "a", "Cancelled"), "ACC1", t))
+        assertEquals("", Assistant.syncState(row("2026-11-20", "a", ""), "ACC1", t))
+        assertEquals("", Assistant.syncState(row("2026-12-12", "a", ""), "ACC1", t))
     }
 
     private val prev = listOf(TodoSeen("event|a|2026-12-09", TodoKind.Event, "Alpha"), TodoSeen("approval|c", TodoKind.Approval, "Gamma"))

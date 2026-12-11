@@ -87,7 +87,7 @@ class SupabaseApi(context: Context) {
     }
 
     suspend fun contacts(): List<Contact> {
-        val res = request("GET", "/rest/v1/contacts?select=id,company_id,name,designation,phone,email,department,vtiger_contact_id&order=name.asc")
+        val res = request("GET", "/rest/v1/contacts?select=id,company_id,name,designation,phone,email,department,vtiger_contact_id,created_at&order=name.asc")
         val arr = JSONArray(res)
         return (0 until arr.length()).map { Contact.fromJson(arr.getJSONObject(it)) }
     }

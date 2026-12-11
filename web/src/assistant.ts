@@ -1,4 +1,4 @@
-import { ASSISTANT_START, NOT_HELD, dmyShort, emailProblem, rawDataMissing, rawDataState, type Company, type Contact, type VisitRow } from './model.ts'
+import { ASSISTANT_START, NOT_HELD, RAW_DATA_LATE_DAYS, daysText, dmyShort, emailProblem, rawDataQueue, rawDataState, type Company, type Contact, type VisitRow } from './model.ts'
 
 /** One thing the CRM assistant (Claude) or Raj still has to do. Same logic as Assistant.kt in the phone app. */
 export interface Todo {
@@ -7,6 +7,8 @@ export interface Todo {
   company: string
   companyId: string | null
   detail: string
+  /** Waiting longer than Raw Data approval takes (3 days): shown highlighted. */
+  late?: boolean
 }
 
 export type TodoKind = 'report' | 'event' | 'hold' | 'rawdata' | 'contact' | 'missing' | 'approval'
@@ -27,7 +29,8 @@ export const TODO_KINDS: TodoKind[] = ['report', 'event', 'rawdata', 'contact', 
 /**
  * What still needs doing in the CRM:
  * - held visits (reported, or older than a week) with no CRM event yet: "event" when the company has an A/C ID, else "hold";
- * - companies with a contact but no A/C ID: "rawdata" when every Raw Data field is there, else "missing";
+ * - each contact at a company with no A/C ID whose Raw Data isn't filed yet, newest first: "rawdata" when every
+ *   Raw Data field is there, else "missing"; "late" once it has waited more than 3 days;
  * - Raw Data sent and not yet approved: "approval";
  * - contacts added in the app at a company that has an A/C ID but not yet in the CRM: "contact" (filed as Raw Data, Account Created = Yes);
  * - days in the last week whose plan has visits with no report status: "report".
@@ -65,22 +68,35 @@ export function assistantTodos(companies: Company[], contacts: Contact[], visits
       }
       continue
     }
-    const people = contacts.filter(p => p.companyId === c.id)
-    const state = rawDataState(c, people)
-    if (state === 'Awaiting approval') {
+    if (rawDataState(c, contacts.filter(p => p.companyId === c.id)) === 'Awaiting approval') {
       out.push({ key: `approval|${c.id}`, kind: 'approval', company: c.name, companyId: c.id, detail: c.rawDataNo ? `Raw Data ${c.rawDataNo}` : 'Raw Data sent' })
-    } else if (state === 'Raw Data pending') {
-      const missing = rawDataMissing(c, people)
-      out.push(missing.length
-        ? { key: `raw|${c.id}`, kind: 'missing', company: c.name, companyId: c.id, detail: 'Needs ' + missing.join(', ') }
-        : { key: `raw|${c.id}`, kind: 'rawdata', company: c.name, companyId: c.id, detail: 'Ready to file' })
     }
+  }
+  for (const q of rawDataQueue(companies, contacts, today)) {
+    const when = q.contact.createdAt ? ` · added ${dmyShort(q.contact.createdAt)}` + (q.days !== null ? `, ${daysText(q.days)}` : '') : ''
+    out.push({
+      key: `raw|${q.contact.id}`, kind: q.missing.length ? 'missing' : 'rawdata', company: q.company.name, companyId: q.company.id, late: q.late,
+      detail: q.contact.name + when + (q.missing.length ? ' · Needs ' + q.missing.join(', ') : ' · Ready to file'),
+    })
   }
   return out
 }
 
+/** Where a held visit stands in the CRM, for the History screen. Same rules as the to-dos above. */
+export type SyncState = 'In CRM' | 'Waiting' | 'Needs A/C ID' | 'Report first' | ''
+
+export function syncState(v: VisitRow, accountNo: string, today: string): SyncState {
+  if (NOT_HELD.has(v.status)) return ''
+  if (v.crmEventId) return 'In CRM'
+  if (v.date > today) return ''
+  if (!v.status && v.date >= addDays(today, -7)) return 'Report first'
+  // Before the Assistant, events were made by hand, so an old visit with no status isn't tracked.
+  if (!v.status && v.date < ASSISTANT_START) return ''
+  return accountNo.trim() ? 'Waiting' : 'Needs A/C ID'
+}
+
 /** What the last check remembered: enough to tell what is new and what got done. */
-export interface TodoSeen { key: string; kind: TodoKind; company: string }
+export interface TodoSeen { key: string; kind: TodoKind; company: string; late?: boolean }
 
 /**
  * Lines for a notification: new to-dos, events created and Raw Data approved since the last check.
@@ -99,6 +115,8 @@ export function todoChanges(prev: TodoSeen[], now: Todo[], companies: Company[],
     if (p.kind === 'approval' && withAc.has(p.key)) out.push(`Raw Data approved: ${p.company}`)
   }
   for (const t of now) if (!before.has(t.key) && t.kind !== 'hold') out.push(`${TODO_TITLES[t.kind]}: ${t.company}`)
+  const lateBefore = new Set(prev.filter(p => p.late).map(p => p.key))
+  for (const t of now) if (t.late && before.has(t.key) && !lateBefore.has(t.key)) out.push(`Raw Data over ${RAW_DATA_LATE_DAYS} days: ${t.company}`)
   return out
 }
 

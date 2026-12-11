@@ -1,6 +1,10 @@
 package com.raj.mycrm
 
 import org.json.JSONObject
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 data class Company(
     val id: String,
@@ -149,6 +153,8 @@ data class Contact(
     val department: String = "",
     /** Vtiger contact id; "raw:<no>" once its Raw Data is sent; blank = not in the CRM yet. */
     val crmContactId: String = "",
+    /** Day the contact was added to the app (local time); null when unknown. */
+    val createdAt: LocalDate? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Contact(
@@ -160,6 +166,9 @@ data class Contact(
             email = o.optString("email"),
             department = o.str("department"),
             crmContactId = o.str("vtiger_contact_id"),
+            createdAt = o.str("created_at").takeIf { it.isNotBlank() }?.let {
+                runCatching { OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
+            },
         )
     }
 }
@@ -197,10 +206,16 @@ fun emailProblem(email: String): String? {
 }
 
 /** What is still missing before a Raw Data record can be created in the CRM (the CRM's required fields). */
-fun rawDataMissing(c: Company, contacts: List<Contact>): List<String> {
+fun rawDataMissing(c: Company, contacts: List<Contact>): List<String> =
+    rawDataMissingWith(c, contacts.firstOrNull { it.email.isNotBlank() && emailProblem(it.email) == null })
+
+/** The same, for one contact's Raw Data: that person's details and the company's. */
+fun rawDataMissingFor(c: Company, p: Contact): List<String> =
+    rawDataMissingWith(c, p.takeIf { it.email.isNotBlank() && emailProblem(it.email) == null })
+
+private fun rawDataMissingWith(c: Company, p: Contact?): List<String> {
     val out = mutableListOf<String>()
     if (c.cin.isBlank() && c.gstin.isBlank()) out += "CIN or GST"
-    val p = contacts.firstOrNull { it.email.isNotBlank() && emailProblem(it.email) == null }
     if (p == null) out += "contact with company email"
     else {
         if (p.phone.isBlank()) out += "contact mobile"
@@ -252,3 +267,27 @@ fun rawDataState(c: Company, contacts: List<Contact>): String = when {
 }
 
 val COMPANY_FILTERS = listOf("All", "Raw Data pending", "Awaiting approval", "No A/C ID")
+
+/** Raw Data approval takes 1-3 days, so anything waiting longer than this is late. */
+const val RAW_DATA_LATE_DAYS = 3
+
+/** A contact whose Raw Data still has to be created: their company has no A/C ID and nothing was filed yet. */
+fun needsRawData(p: Contact, c: Company?): Boolean =
+    c != null && c.crmAccountNo.isBlank() && p.crmContactId.isBlank() && !c.rawDataStatus.equals("Sent", true)
+
+fun daysText(n: Long) = "$n day${if (n == 1L) "" else "s"}"
+
+/** One contact waiting for Raw Data, and how long it has waited (null when the add date is unknown). */
+data class RawDataWait(val contact: Contact, val company: Company, val days: Long?, val missing: List<String>) {
+    val late get() = days != null && days > RAW_DATA_LATE_DAYS
+}
+
+/** Contacts waiting for Raw Data, newest first. */
+fun rawDataQueue(companies: List<Company>, contacts: List<Contact>, today: LocalDate): List<RawDataWait> {
+    val byId = companies.associateBy { it.id }
+    return contacts.mapNotNull { p ->
+        val c = p.companyId?.let { byId[it] }
+        if (c == null || !needsRawData(p, c)) return@mapNotNull null
+        RawDataWait(p, c, p.createdAt?.let { maxOf(0L, ChronoUnit.DAYS.between(it, today)) }, rawDataMissingFor(c, p))
+    }.sortedWith(compareByDescending<RawDataWait> { it.contact.createdAt?.toString() ?: "" }.thenBy { it.company.name })
+}

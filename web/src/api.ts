@@ -110,7 +110,7 @@ export async function companies(): Promise<Company[]> {
 }
 
 export async function contacts(): Promise<Contact[]> {
-  return (await req('GET', '/rest/v1/contacts?select=id,company_id,name,designation,phone,email,department,vtiger_contact_id&order=name.asc')).map(contactFromJson)
+  return (await req('GET', '/rest/v1/contacts?select=id,company_id,name,designation,phone,email,department,vtiger_contact_id,created_at&order=name.asc')).map(contactFromJson)
 }
 
 export async function saveContact(c: Contact, isNew: boolean) {

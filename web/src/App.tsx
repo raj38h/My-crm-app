@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from './api.ts'
 import {
-  NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, emailProblem, rawDataMissing, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, daysText, emailProblem, rawDataMissing, rawDataQueue, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
-import { TODO_KINDS, TODO_TITLES, assistantTodos, todoChanges, type Todo, type TodoSeen } from './assistant.ts'
+import { TODO_KINDS, TODO_TITLES, assistantTodos, syncState, todoChanges, type Todo, type TodoSeen } from './assistant.ts'
 import { trackerSheet, verticalSheet } from './sheets.ts'
 import { buildXlsx } from './xlsx.ts'
 import { PLACEHOLDERS, fillTemplate, gmailUrl, mailtoUrl, type EmailContext, type EmailTemplate } from './email.ts'
@@ -114,7 +114,7 @@ export default function App() {
     const KEY = 'assistant_seen'
     const raw = localStorage.getItem(KEY)
     const lines = raw ? todoChanges(JSON.parse(raw) as TodoSeen[], todos, companies, allRows) : []
-    localStorage.setItem(KEY, JSON.stringify(todos.map(t => ({ key: t.key, kind: t.kind, company: t.company }))))
+    localStorage.setItem(KEY, JSON.stringify(todos.map(t => ({ key: t.key, kind: t.kind, company: t.company, late: t.late }))))
     if (lines.length && 'Notification' in window && Notification.permission === 'granted') {
       new Notification('CRM assistant', { body: lines.slice(0, 5).join('\n') + (lines.length > 5 ? `\n+${lines.length - 5} more` : ''), icon: '/icon.svg' })
     }
@@ -246,13 +246,13 @@ export default function App() {
         )}
         {tab === 'history' && (
           <HistoryView
-            run={run} say={say} accountNo={accountNo}
+            run={run} say={say} accountNo={accountNo} today={today}
             onEdit={d => { setDate(d); setTab('plan') }}
           />
         )}
         {tab === 'companies' && <CompaniesView companies={companies} contacts={contacts} reload={reloadCompanies} run={run} say={say} />}
         {tab === 'contacts' && (
-          <ContactsView contacts={contacts} companies={companies} reload={reloadContacts} run={run}
+          <ContactsView contacts={contacts} companies={companies} today={today} reload={reloadContacts} run={run}
             onEmail={c => setEmailing({
               to: c.email,
               ctx: { name: c.name, company: companies.find(x => x.id === c.companyId)?.name ?? '', designation: c.designation, date: todayIso(), stage: '' },
@@ -477,9 +477,11 @@ function ReportView(p: {
 
 // ---------------- History ----------------
 
+const SYNC_CLASS: Record<string, string> = { 'In CRM': 'done', 'Waiting': 'wait', 'Needs A/C ID': 'off', 'Report first': 'off' }
+
 function HistoryView(p: {
   run: (f: () => Promise<void>) => Promise<void>; say: (s: string) => void
-  accountNo: (id: string | null) => string; onEdit: (date: string) => void
+  accountNo: (id: string | null) => string; today: string; onEdit: (date: string) => void
 }) {
   const [days, setDays] = useState<[string, VisitRow[]][] | null>(null)
   const [show, setShow] = useState<null | { title: string; text: string }>(null)
@@ -500,16 +502,22 @@ function HistoryView(p: {
       <div className="panel-head"><h2>History</h2><span className="muted">Past plans and reports</span></div>
       {days && !days.length && <div className="empty big">No saved days yet. Plans and reports you save will show up here.</div>}
       <div className="cards two">
-        {(days ?? []).map(([d, rows]) => (
+        {(days ?? []).map(([d, rows]) => {
+          const sync = rows.map(r => syncState(r, p.accountNo(r.companyId), p.today))
+          const tracked = sync.filter(Boolean).length
+          const inCrm = sync.filter(x => x === 'In CRM').length
+          return (
           <div className="card" key={d}>
             <div className="card-head">
               <div className="grow"><div className="name">{niceDate(d)}</div></div>
+              {tracked > 0 && <span className={'chip' + (inCrm === tracked ? ' soft-sel' : '')}>{inCrm}/{tracked} in CRM</span>}
               <span className="chip">{rows.length} visit{rows.length === 1 ? '' : 's'}</span>
             </div>
             <ul className="hist">
               {rows.map((r, i) => (
                 <li key={i} className={NOT_HELD.has(r.status) ? 'muted' : ''}>
                   {r.companyName}{NOT_HELD.has(r.status) ? ` (${r.status})` : ''}{r.feedback ? ` – ${r.feedback}` : ''}
+                  {sync[i] && <> <span className={'tag sync ' + SYNC_CLASS[sync[i]]}>{sync[i]}</span></>}
                 </li>
               ))}
             </ul>
@@ -520,7 +528,8 @@ function HistoryView(p: {
               <button className="link" onClick={() => p.onEdit(d)}>Edit</button>
             </div>
           </div>
-        ))}
+          )
+        })}
       </div>
       {show && (
         <Modal title={show.title} onClose={() => setShow(null)} wide>
@@ -581,8 +590,8 @@ function AssistantView({ todos, loaded, say, onRefresh }: { todos: Todo[]; loade
             <h3 className="todo-head">{TODO_TITLES[kind]} <span className="chip">{list.length}</span></h3>
             <div className="cards two">
               {list.map(t => (
-                <div className="card" key={t.key}>
-                  <div className="name">{t.company}</div>
+                <div className={'card' + (t.late ? ' late' : '')} key={t.key}>
+                  <div className="name">{t.company}{t.late && <> <span className="tag late">Over 3 days</span></>}</div>
                   <div className="muted">{t.detail}</div>
                 </div>
               ))}
@@ -729,11 +738,18 @@ function CompanyForm({ initial, contacts, onSave, onCancel, onDelete }: { initia
 
 // ---------------- Contacts ----------------
 
-function ContactsView(p: { contacts: Contact[]; companies: Company[]; reload: () => void; run: (f: () => Promise<void>) => Promise<void>; onEmail: (c: Contact) => void }) {
+const CONTACT_FILTERS = ['All', 'Raw Data to create', 'Over 3 days']
+
+function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: string; reload: () => void; run: (f: () => Promise<void>) => Promise<void>; onEmail: (c: Contact) => void }) {
   const [q, setQ] = useState('')
+  const [filter, setFilter] = useState('All')
   const [edit, setEdit] = useState<null | { c: Contact; isNew: boolean }>(null)
   const coName = (id: string | null) => p.companies.find(c => c.id === id)?.name ?? ''
-  const list = p.contacts.filter(c => (c.name + ' ' + c.designation + ' ' + c.department + ' ' + coName(c.companyId)).toLowerCase().includes(q.trim().toLowerCase()))
+  // Contacts whose company has no A/C ID and whose Raw Data isn't filed yet, newest first.
+  const queue = useMemo(() => rawDataQueue(p.companies, p.contacts, p.today), [p.companies, p.contacts, p.today])
+  const waiting = new Map(queue.map(x => [x.contact.id, x]))
+  const inFilter = (f: string) => f === 'All' ? p.contacts : queue.filter(x => f !== 'Over 3 days' || x.late).map(x => x.contact)
+  const list = inFilter(filter).filter(c => (c.name + ' ' + c.designation + ' ' + c.department + ' ' + coName(c.companyId)).toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <section className="panel">
       <div className="panel-head">
@@ -741,6 +757,9 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; reload: ()
         <button className="btn primary" onClick={() => setEdit({ c: { id: '', companyId: null, name: '', designation: '', phone: '', email: '', department: '' }, isNew: true })}>+ Add contact</button>
       </div>
       <input className="input search" placeholder="Search name, designation or company" value={q} onChange={e => setQ(e.target.value)} />
+      <div className="chips">{CONTACT_FILTERS.map(f =>
+        <button key={f} className={'chip' + (filter === f ? ' sel' : '')} onClick={() => setFilter(f)}>{f} · {inFilter(f).length}</button>)}
+      </div>
       <div className="contact-grid">
         {list.map(c => (
           <div className="card contact" key={c.id} onClick={() => setEdit({ c, isNew: false })}>
@@ -752,6 +771,10 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; reload: ()
               </div>
             </div>
             <div className="sub strong">{coName(c.companyId) || 'No company'}</div>
+            {waiting.has(c.id) && (() => {
+              const w = waiting.get(c.id)!
+              return <div><span className={'tag ' + (w.late ? 'late' : 'new')}>Raw Data to create{w.days !== null ? ` · ${daysText(w.days)}` : ''}</span></div>
+            })()}
             <div className="row gap" onClick={e => e.stopPropagation()}>
               {c.phone && <a className="chip" href={`tel:${c.phone}`}>📞 {c.phone}</a>}
               {c.phone && <a className="chip" target="_blank" rel="noopener" href={`https://wa.me/${c.phone.replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}`}>WhatsApp</a>}

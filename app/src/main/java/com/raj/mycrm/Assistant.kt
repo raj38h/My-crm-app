@@ -25,7 +25,11 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 /** One thing the CRM assistant (Claude) or Raj still has to do. Same logic as web/src/assistant.ts. */
-data class Todo(val key: String, val kind: TodoKind, val company: String, val companyId: String?, val detail: String)
+data class Todo(
+    val key: String, val kind: TodoKind, val company: String, val companyId: String?, val detail: String,
+    /** Waiting longer than Raw Data approval takes (3 days): shown highlighted. */
+    val late: Boolean = false,
+)
 
 enum class TodoKind(val title: String) {
     Report("Fill day report"),
@@ -38,7 +42,7 @@ enum class TodoKind(val title: String) {
 }
 
 /** What the last check remembered: enough to tell what is new and what got done. */
-data class TodoSeen(val key: String, val kind: TodoKind, val company: String)
+data class TodoSeen(val key: String, val kind: TodoKind, val company: String, val late: Boolean = false)
 
 object Assistant {
     private val dmyShort = DateTimeFormatter.ofPattern("dd-MM-yy")
@@ -46,7 +50,8 @@ object Assistant {
     /**
      * What still needs doing in the CRM:
      * - held visits (reported, or older than a week) with no CRM event yet: Event when the company has an A/C ID, else Hold;
-     * - companies with a contact but no A/C ID: RawData when every Raw Data field is there, else Missing;
+     * - each contact at a company with no A/C ID whose Raw Data isn't filed yet, newest first: RawData when every
+     *   Raw Data field is there, else Missing; late once it has waited more than 3 days;
      * - Raw Data sent and not yet approved: Approval;
      * - contacts added in the app at a company that has an A/C ID but not yet in the CRM: Contact (Raw Data, Account Created = Yes);
      * - days in the last week whose plan has visits with no report status: Report.
@@ -86,16 +91,19 @@ object Assistant {
                 }
                 continue
             }
-            val people = contacts.filter { it.companyId == c.id }
-            when (rawDataState(c, people)) {
-                "Awaiting approval" -> out += Todo("approval|${c.id}", TodoKind.Approval, c.name, c.id,
+            if (rawDataState(c, contacts.filter { it.companyId == c.id }) == "Awaiting approval") {
+                out += Todo("approval|${c.id}", TodoKind.Approval, c.name, c.id,
                     if (c.rawDataNo.isNotBlank()) "Raw Data ${c.rawDataNo}" else "Raw Data sent")
-                "Raw Data pending" -> {
-                    val missing = rawDataMissing(c, people)
-                    out += if (missing.isEmpty()) Todo("raw|${c.id}", TodoKind.RawData, c.name, c.id, "Ready to file")
-                    else Todo("raw|${c.id}", TodoKind.Missing, c.name, c.id, "Needs " + missing.joinToString(", "))
-                }
             }
+        }
+        for (w in rawDataQueue(companies, contacts, today)) {
+            val added = w.contact.createdAt
+            val day = added?.let { " · added ${it.format(dmyShort)}" + (w.days?.let { d -> ", ${daysText(d)}" } ?: "") } ?: ""
+            out += Todo(
+                "raw|${w.contact.id}", if (w.missing.isEmpty()) TodoKind.RawData else TodoKind.Missing, w.company.name, w.company.id,
+                w.contact.name + day + if (w.missing.isEmpty()) " · Ready to file" else " · Needs " + w.missing.joinToString(", "),
+                late = w.late,
+            )
         }
         return out
     }
@@ -117,11 +125,25 @@ object Assistant {
             if (p.kind == TodoKind.Approval && p.key in withAc) out += "Raw Data approved: ${p.company}"
         }
         for (t in now) if (t.key !in before && t.kind != TodoKind.Hold) out += "${t.kind.title}: ${t.company}"
+        val lateBefore = prev.filter { it.late }.map { it.key }.toSet()
+        for (t in now) if (t.late && t.key in before && t.key !in lateBefore) out += "Raw Data over $RAW_DATA_LATE_DAYS days: ${t.company}"
         return out
     }
 
+    /** Where a held visit stands in the CRM, for the History screen. Same rules as the to-dos above; "" = not tracked. */
+    fun syncState(v: VisitRow, accountNo: String, today: LocalDate): String = when {
+        v.status in NOT_HELD -> ""
+        v.crmEventId.isNotBlank() -> "In CRM"
+        v.date.isAfter(today) -> ""
+        v.status.isBlank() && !v.date.isBefore(today.minusDays(7)) -> "Report first"
+        // Before the Assistant, events were made by hand, so an old visit with no status isn't tracked.
+        v.status.isBlank() && v.date.isBefore(ASSISTANT_START) -> ""
+        accountNo.isNotBlank() -> "Waiting"
+        else -> "Needs A/C ID"
+    }
+
     fun seenToJson(todos: List<Todo>): String = JSONArray().apply {
-        todos.forEach { put(JSONObject().put("key", it.key).put("kind", it.kind.name).put("company", it.company)) }
+        todos.forEach { put(JSONObject().put("key", it.key).put("kind", it.kind.name).put("company", it.company).put("late", it.late)) }
     }.toString()
 
     fun seenFromJson(s: String): List<TodoSeen> {
@@ -129,7 +151,7 @@ object Assistant {
         return (0 until arr.length()).mapNotNull {
             val o = arr.getJSONObject(it)
             val kind = TodoKind.entries.firstOrNull { k -> k.name == o.optString("kind") } ?: return@mapNotNull null
-            TodoSeen(o.optString("key"), kind, o.optString("company"))
+            TodoSeen(o.optString("key"), kind, o.optString("company"), o.optBoolean("late"))
         }
     }
 

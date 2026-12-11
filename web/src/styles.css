@@ -71,6 +71,12 @@ h2 { font-size: 1.1rem; font-weight: 700; }
 .tag { font-size: .72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
 .tag.new { background: #fde7d2; color: #b45c0d; }
 .tag.old { background: var(--primary-soft); color: var(--primary); }
+.tag.late { background: var(--danger); color: #fff; }
+.tag.sync { font-size: .68rem; padding: 2px 8px; white-space: nowrap; }
+.tag.done { background: var(--primary-soft); color: var(--primary); }
+.tag.wait { background: #fde7d2; color: #b45c0d; }
+.tag.off { background: var(--sand); color: var(--muted); }
+.card.late { border-color: var(--danger); }
 
 .input { width: 100%; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius-sm); padding: 10px 12px; outline: none; }
 .input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }

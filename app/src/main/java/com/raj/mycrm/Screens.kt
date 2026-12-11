@@ -226,6 +226,28 @@ private fun TypeTag(type: String) {
     )
 }
 
+/** A small coloured label, e.g. "In CRM" or "Over 3 days". */
+@Composable
+private fun StatusTag(text: String, color: Color, solid: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (solid) Color.White else color,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(pill)
+            .background(if (solid) color else color.copy(alpha = 0.12f))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun syncColor(s: String): Color = when (s) {
+    "In CRM" -> MaterialTheme.colorScheme.primary
+    "Waiting" -> LocalExtra.current.sunset
+    else -> LocalExtra.current.muted
+}
+
 @Composable
 private fun UpdateBanner(state: AppState) {
     val info = state.update ?: return
@@ -1161,19 +1183,34 @@ fun HistoryScreen(state: AppState) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val today = LocalDate.now()
+                            val sync = rows.map { r -> Assistant.syncState(r, state.companies.firstOrNull { it.id == r.companyId }?.crmAccountNo ?: "", today) }
+                            val tracked = sync.count { it.isNotBlank() }
+                            val inCrm = sync.count { it == "In CRM" }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(day.format(historyDay), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                if (tracked > 0) {
+                                    StatusTag("$inCrm/$tracked in CRM", if (inCrm == tracked) MaterialTheme.colorScheme.primary else x.sunset)
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 Text("${rows.size} visit${if (rows.size == 1) "" else "s"}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                             }
-                            rows.forEach { r ->
+                            rows.forEachIndexed { i, r ->
                                 val missed = r.status in NOT_HELD
-                                Text(
-                                    "• ${r.companyName}" + (if (missed) " (${r.status})" else "") + (if (r.feedback.isNotBlank()) " – ${r.feedback}" else ""),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (missed) x.muted else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "• ${r.companyName}" + (if (missed) " (${r.status})" else "") + (if (r.feedback.isNotBlank()) " – ${r.feedback}" else ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (missed) x.muted else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (sync[i].isNotBlank()) {
+                                        Spacer(Modifier.width(6.dp))
+                                        StatusTag(sync[i], syncColor(sync[i]))
+                                    }
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { state.showHistory(day, report = false) }, shape = pill) { Text("Plan") }
@@ -1386,11 +1423,17 @@ fun AssistantScreen(state: AppState) {
                         Surface(
                             shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, x.border),
+                            border = BorderStroke(1.dp, if (t.late) MaterialTheme.colorScheme.error else x.border),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(Modifier.padding(14.dp)) {
-                                Text(t.company, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(t.company, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                    if (t.late) {
+                                        Spacer(Modifier.width(6.dp))
+                                        StatusTag("Over $RAW_DATA_LATE_DAYS days", MaterialTheme.colorScheme.error, solid = true)
+                                    }
+                                }
                                 Text(t.detail, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -1403,6 +1446,8 @@ fun AssistantScreen(state: AppState) {
 
 // ---------------- Contacts ----------------
 
+private val CONTACT_FILTERS = listOf("All", "Raw Data to create", "Over 3 days")
+
 @Composable
 fun ContactsScreen(state: AppState) {
     val x = LocalExtra.current
@@ -1411,8 +1456,13 @@ fun ContactsScreen(state: AppState) {
     var editing by remember { mutableStateOf<Contact?>(null) }
     var isNew by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Contact?>(null) }
+    var filter by remember { mutableStateOf("All") }
+    // Contacts whose company has no A/C ID and whose Raw Data isn't filed yet, newest first.
+    val queue = rawDataQueue(state.companies, state.contacts, LocalDate.now())
+    val waiting = queue.associateBy { it.contact.id }
+    fun inFilter(f: String) = if (f == "All") state.contacts else queue.filter { f != "Over 3 days" || it.late }.map { it.contact }
     val q = query.trim()
-    val filtered = state.contacts.filter {
+    val filtered = inFilter(filter).filter {
         q.isEmpty() || it.name.contains(q, true) || it.designation.contains(q, true) || it.department.contains(q, true) ||
             state.companyName(it.companyId).contains(q, true) || it.phone.contains(q)
     }
@@ -1436,6 +1486,11 @@ fun ContactsScreen(state: AppState) {
                 query, { query = it }, "Search name, company, phone", leading = Icons.Filled.Search,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CONTACT_FILTERS.forEach { f ->
+                    FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text("$f · ${inFilter(f).size}") }, shape = pill)
+                }
+            }
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
@@ -1461,6 +1516,13 @@ fun ContactsScreen(state: AppState) {
                                 if (role.isNotBlank()) Text(role, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 val co = state.companyName(c.companyId)
                                 if (co.isNotBlank()) Text(co, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                waiting[c.id]?.let { w ->
+                                    Spacer(Modifier.height(4.dp))
+                                    StatusTag(
+                                        "Raw Data to create" + (w.days?.let { " · ${daysText(it)}" } ?: ""),
+                                        if (w.late) MaterialTheme.colorScheme.error else x.sunset, solid = w.late,
+                                    )
+                                }
                             }
                             if (c.email.isNotBlank()) IconButton(onClick = { state.emailContact(c) }) {
                                 Icon(Icons.Filled.Email, "Email", tint = MaterialTheme.colorScheme.primary)

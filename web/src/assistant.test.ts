@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assistantTodos, todoChanges } from './assistant.ts'
+import { assistantTodos, syncState, todoChanges } from './assistant.ts'
 import { contactChange, emptyCompany, visitFromCompany, type Contact, type VisitRow } from './model.ts'
 
 const withAc = { ...emptyCompany(), id: 'a', name: 'Alpha', crmAccountNo: 'ACC1' }
@@ -22,13 +22,15 @@ test('to-dos: events, held events, raw data and approvals', () => {
   ], '2026-12-10')
   // 20 Nov at Alpha: no status, before the Assistant started, so its event was made by hand. 21 Nov was reported Held.
   assert.deepEqual(todos.map(t => [t.kind, t.company]), [
-    ['report', '07-12-26'], ['event', 'Alpha'], ['hold', 'Beta'], ['event', 'Alpha'], ['hold', 'Beta'], ['contact', 'Alpha'], ['missing', 'Beta'], ['approval', 'Gamma'], ['rawdata', 'Delta'],
+    ['report', '07-12-26'], ['event', 'Alpha'], ['hold', 'Beta'], ['event', 'Alpha'], ['hold', 'Beta'], ['contact', 'Alpha'], ['approval', 'Gamma'], ['missing', 'Beta'], ['rawdata', 'Delta'],
   ])
   assert.equal(todos[3].detail, '21-11-26 · FOLLOWUP')
   assert.equal(todos[5].detail, 'New Guy · no email')
-  assert.match(todos[6].detail, /CIN or GST/)
-  assert.match(todos[6].detail, /company email/)
-  assert.match(todos[6].detail, /annual revenue/)
+  assert.match(todos[7].detail, /^B · Needs/)
+  assert.match(todos[7].detail, /CIN or GST/)
+  assert.match(todos[7].detail, /company email/)
+  assert.match(todos[7].detail, /annual revenue/)
+  assert.equal(todos[8].detail, 'D · Ready to file')
 })
 
 test('changes: new to-dos, created events and approvals', () => {
@@ -53,4 +55,34 @@ test('contacts from a visit: add new people, fill in known ones', () => {
   assert.deepEqual(contactChange(v, [known]), { id: 'k', fields: { phone: '98' } })
   assert.equal(contactChange({ ...v, contactPhone: '' }, [known]), null)
   assert.equal(contactChange({ ...v, contactName: ' ' }, []), null)
+})
+
+test('raw data: one entry per new contact, newest first, late after 3 days', () => {
+  const ppl: Contact[] = [
+    { id: 'x1', companyId: 'd', name: 'Old one', designation: 'IT HEAD', phone: '1', email: 'x1@delta.in', department: '', createdAt: '2026-12-05' },
+    { id: 'x2', companyId: 'd', name: 'New one', designation: '', phone: '1', email: 'x2@delta.in', department: '', createdAt: '2026-12-10' },
+    { id: 'x3', companyId: 'd', name: 'Filed', designation: '', phone: '', email: '', department: '', createdAt: '2026-12-01', crmContactId: 'raw:RD1' },
+    { id: 'x4', companyId: 'c', name: 'At sent company', designation: '', phone: '', email: '', department: '', createdAt: '2026-12-01' },
+    { id: 'x5', companyId: 'a', name: 'Has account', designation: '', phone: '', email: '', department: '', createdAt: '2026-12-01', crmContactId: '9' },
+  ]
+  const raw = assistantTodos([withAc, sent, ready], ppl, [], '2026-12-11').filter(t => t.kind === 'rawdata' || t.kind === 'missing')
+  assert.deepEqual(raw.map(t => [t.kind, t.detail, !!t.late]), [
+    ['missing', 'New one · added 10-12-26, 1 day · Needs contact title', false],
+    ['rawdata', 'Old one · added 05-12-26, 6 days · Ready to file', true],
+  ])
+  // A to-do that turns late is announced once.
+  const prev = raw.map(t => ({ key: t.key, kind: t.kind, company: t.company, late: false }))
+  assert.deepEqual(todoChanges(prev, raw, [ready], []), ['Raw Data over 3 days: Delta'])
+  assert.deepEqual(todoChanges(raw.map(t => ({ key: t.key, kind: t.kind, company: t.company, late: t.late })), raw, [ready], []), [])
+})
+
+test('sync state of visits for History', () => {
+  const t = '2026-12-11'
+  assert.equal(syncState(row('2026-12-10', 'a', 'Held', 'EV1'), 'ACC1', t), 'In CRM')
+  assert.equal(syncState(row('2026-12-10', 'a', 'Held'), 'ACC1', t), 'Waiting')
+  assert.equal(syncState(row('2026-12-10', 'b', 'Held'), '', t), 'Needs A/C ID')
+  assert.equal(syncState(row('2026-12-10', 'a', ''), 'ACC1', t), 'Report first')
+  assert.equal(syncState(row('2026-12-10', 'a', 'Cancelled'), 'ACC1', t), '')
+  assert.equal(syncState(row('2026-11-20', 'a', ''), 'ACC1', t), '')
+  assert.equal(syncState(row('2026-12-12', 'a', ''), 'ACC1', t), '')
 })
