@@ -1,4 +1,4 @@
-import { ASSISTANT_START, NOT_HELD, RAW_DATA_LATE_DAYS, daysText, dmyShort, emailProblem, rawDataQueue, rawDataState, type Company, type Contact, type VisitRow } from './model.ts'
+import { ASSISTANT_START, NOT_HELD, RAW_DATA_LATE_DAYS, daysSince, daysText, dmyShort, emailProblem, rawDataQueue, rawDataState, type Company, type Contact, type VisitRow } from './model.ts'
 
 /** One thing the CRM assistant (Claude) or Raj still has to do. Same logic as Assistant.kt in the phone app. */
 export interface Todo {
@@ -31,6 +31,7 @@ export const TODO_KINDS: TodoKind[] = ['report', 'event', 'rawdata', 'contact', 
  * - held visits (reported, or older than a week) with no CRM event yet: "event" when the company has an A/C ID, else "hold";
  * - each contact at a company with no A/C ID whose Raw Data isn't filed yet, newest first: "rawdata" when every
  *   Raw Data field is there, else "missing"; "late" once it has waited more than 3 days;
+ * - approvals are "late" too once the Raw Data was filed more than 3 days ago;
  * - Raw Data sent and not yet approved: "approval";
  * - contacts added in the app at a company that has an A/C ID but not yet in the CRM: "contact" (filed as Raw Data, Account Created = Yes);
  * - days in the last week whose plan has visits with no report status: "report".
@@ -69,7 +70,12 @@ export function assistantTodos(companies: Company[], contacts: Contact[], visits
       continue
     }
     if (rawDataState(c, contacts.filter(p => p.companyId === c.id)) === 'Awaiting approval') {
-      out.push({ key: `approval|${c.id}`, kind: 'approval', company: c.name, companyId: c.id, detail: c.rawDataNo ? `Raw Data ${c.rawDataNo}` : 'Raw Data sent' })
+      const days = daysSince(c.rawDataSentAt, today)
+      const when = c.rawDataSentAt ? ` · filed ${dmyShort(c.rawDataSentAt)}` + (days !== null ? `, ${daysText(days)}` : '') : ''
+      out.push({
+        key: `approval|${c.id}`, kind: 'approval', company: c.name, companyId: c.id, late: days !== null && days > RAW_DATA_LATE_DAYS,
+        detail: (c.rawDataNo ? `Raw Data ${c.rawDataNo}` : 'Raw Data sent') + when,
+      })
     }
   }
   for (const q of rawDataQueue(companies, contacts, today)) {

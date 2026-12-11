@@ -52,6 +52,7 @@ object Assistant {
      * - held visits (reported, or older than a week) with no CRM event yet: Event when the company has an A/C ID, else Hold;
      * - each contact at a company with no A/C ID whose Raw Data isn't filed yet, newest first: RawData when every
      *   Raw Data field is there, else Missing; late once it has waited more than 3 days;
+     * - approvals are late too once the Raw Data was filed more than 3 days ago;
      * - Raw Data sent and not yet approved: Approval;
      * - contacts added in the app at a company that has an A/C ID but not yet in the CRM: Contact (Raw Data, Account Created = Yes);
      * - days in the last week whose plan has visits with no report status: Report.
@@ -92,8 +93,13 @@ object Assistant {
                 continue
             }
             if (rawDataState(c, contacts.filter { it.companyId == c.id }) == "Awaiting approval") {
-                out += Todo("approval|${c.id}", TodoKind.Approval, c.name, c.id,
-                    if (c.rawDataNo.isNotBlank()) "Raw Data ${c.rawDataNo}" else "Raw Data sent")
+                val days = daysSince(c.rawDataSentAt, today)
+                val filed = c.rawDataSentAt?.let { " · filed ${it.format(dmyShort)}" + (days?.let { d -> ", ${daysText(d)}" } ?: "") } ?: ""
+                out += Todo(
+                    "approval|${c.id}", TodoKind.Approval, c.name, c.id,
+                    (if (c.rawDataNo.isNotBlank()) "Raw Data ${c.rawDataNo}" else "Raw Data sent") + filed,
+                    late = days != null && days > RAW_DATA_LATE_DAYS,
+                )
             }
         }
         for (w in rawDataQueue(companies, contacts, today)) {

@@ -28,6 +28,8 @@ data class Company(
     val pincode: String = "",
     val rawDataStatus: String = "",
     val rawDataNo: String = "",
+    /** Day the Raw Data was filed (local time); filled by the database when the status becomes Sent. */
+    val rawDataSentAt: LocalDate? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Company(
@@ -51,6 +53,7 @@ data class Company(
             city = o.str("city"),
             pincode = o.str("pincode"),
             rawDataStatus = o.str("raw_data_status"),
+            rawDataSentAt = localDay(o.str("raw_data_sent_at")),
             rawDataNo = o.str("raw_data_no"),
         )
     }
@@ -166,9 +169,7 @@ data class Contact(
             email = o.optString("email"),
             department = o.str("department"),
             crmContactId = o.str("vtiger_contact_id"),
-            createdAt = o.str("created_at").takeIf { it.isNotBlank() }?.let {
-                runCatching { OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
-            },
+            createdAt = localDay(o.str("created_at")),
         )
     }
 }
@@ -268,6 +269,14 @@ fun rawDataState(c: Company, contacts: List<Contact>): String = when {
 
 val COMPANY_FILTERS = listOf("All", "Raw Data pending", "Awaiting approval", "No A/C ID")
 
+/** A database timestamp as the local day it fell on; null when blank or unreadable. */
+fun localDay(ts: String): LocalDate? = ts.takeIf { it.isNotBlank() }?.let {
+    runCatching { OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
+}
+
+/** Whole days from a day to today; null when the day is unknown. */
+fun daysSince(from: LocalDate?, today: LocalDate): Long? = from?.let { maxOf(0L, ChronoUnit.DAYS.between(it, today)) }
+
 /** Raw Data approval takes 1-3 days, so anything waiting longer than this is late. */
 const val RAW_DATA_LATE_DAYS = 3
 
@@ -288,6 +297,6 @@ fun rawDataQueue(companies: List<Company>, contacts: List<Contact>, today: Local
     return contacts.mapNotNull { p ->
         val c = p.companyId?.let { byId[it] }
         if (c == null || !needsRawData(p, c)) return@mapNotNull null
-        RawDataWait(p, c, p.createdAt?.let { maxOf(0L, ChronoUnit.DAYS.between(it, today)) }, rawDataMissingFor(c, p))
+        RawDataWait(p, c, daysSince(p.createdAt, today), rawDataMissingFor(c, p))
     }.sortedWith(compareByDescending<RawDataWait> { it.contact.createdAt?.toString() ?: "" }.thenBy { it.company.name })
 }

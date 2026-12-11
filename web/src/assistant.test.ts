@@ -76,6 +76,11 @@ test('raw data: one entry per new contact, newest first, late after 3 days', () 
   assert.deepEqual(todoChanges(raw.map(t => ({ key: t.key, kind: t.kind, company: t.company, late: t.late })), raw, [ready], []), [])
 })
 
+test('approvals are late 3 days after filing', () => {
+  const t = assistantTodos([{ ...sent, rawDataSentAt: '2026-12-06' }, { ...emptyCompany(), id: 'e', name: 'Eps', rawDataStatus: 'Sent', rawDataSentAt: '2026-12-10' }], [], [], '2026-12-11')
+  assert.deepEqual(t.map(x => [x.detail, !!x.late]), [['Raw Data RD9 · filed 06-12-26, 5 days', true], ['Raw Data sent · filed 10-12-26, 1 day', false]])
+})
+
 test('sync state of visits for History', () => {
   const t = '2026-12-11'
   assert.equal(syncState(row('2026-12-10', 'a', 'Held', 'EV1'), 'ACC1', t), 'In CRM')

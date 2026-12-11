@@ -20,6 +20,8 @@ export interface Company {
   pincode: string
   rawDataStatus: string
   rawDataNo: string
+  /** Day the Raw Data was filed (yyyy-mm-dd, local); filled by the database when the status becomes Sent. */
+  rawDataSentAt?: string
 }
 
 export interface Contact {
@@ -118,6 +120,7 @@ export function companyFromJson(o: any): Company {
     subIndustry: s(o.sub_industry), annualRevenue: n(o.annual_revenue), employees: n(o.employees), cin: s(o.cin),
     gstin: s(o.gstin), monthPlan: s(o.month_plan), sr: n(o.sr), website: s(o.website), ownership: s(o.ownership),
     city: s(o.city), pincode: s(o.pincode), rawDataStatus: s(o.raw_data_status), rawDataNo: s(o.raw_data_no),
+    rawDataSentAt: o.raw_data_sent_at ? todayIso(new Date(o.raw_data_sent_at)) : '',
   }
 }
 
