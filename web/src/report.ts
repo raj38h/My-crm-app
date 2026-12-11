@@ -9,7 +9,6 @@ export function planText(date: string, visits: Visit[]): string {
     out += `*${no}.Customer Name :*${v.companyName.trim()}\n`
     out += `Type of Customer : ${v.customerType}\n`
     out += `Type of Visit/Stage : ${v.visitStage.trim()}\n`
-    out += `Meeting time : ${v.meetingTime.trim()}\n`
     out += `Contact Person Name : ${v.contactName.trim()}\n`
     out += `Designation : ${v.designation.trim()}\n`
     out += `Consultant/Project Name: ${v.consultant.trim()}\n`

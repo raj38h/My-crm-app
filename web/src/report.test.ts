@@ -7,11 +7,11 @@ import { buildXlsx } from './xlsx.ts'
 
 const acme = { ...emptyCompany(), id: 'c1', name: 'Acme Ltd', crmAccountNo: 'ACC1', sr: 1 }
 
-test('plan text matches the phone app format', () => {
+test('plan text matches the phone app format, with no meeting time', () => {
   const v = { ...visitFromCompany(acme), visitStage: 'Demo', meetingTime: '11:00 AM', contactName: 'A Person', designation: 'Manager' }
   assert.equal(planText('2026-12-10', [v]), [
     "Today's Plan", 'Date: 10-12-26', '', '*01.Customer Name :*Acme Ltd', 'Type of Customer : New',
-    'Type of Visit/Stage : Demo', 'Meeting time : 11:00 AM', 'Contact Person Name : A Person', 'Designation : Manager',
+    'Type of Visit/Stage : Demo', 'Contact Person Name : A Person', 'Designation : Manager',
     'Consultant/Project Name:',
   ].join('\n'))
 })

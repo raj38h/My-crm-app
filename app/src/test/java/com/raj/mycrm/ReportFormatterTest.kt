@@ -21,7 +21,6 @@ class ReportFormatterTest {
             *01.Customer Name :*Acme Ltd
             Type of Customer : New
             Type of Visit/Stage : Demo
-            Meeting time : 11:00 AM
             Contact Person Name : Ravi Shah
             Designation : IT Head
             Consultant/Project Name: Tower B
@@ -29,7 +28,6 @@ class ReportFormatterTest {
             *02.Customer Name :*Beta Corp
             Type of Customer : Existing
             Type of Visit/Stage : Follow-up
-            Meeting time : 3:30 PM
             Contact Person Name : Meena
             Designation : Admin
             Consultant/Project Name:
