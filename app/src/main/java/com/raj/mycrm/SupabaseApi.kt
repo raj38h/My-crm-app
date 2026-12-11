@@ -151,6 +151,11 @@ class SupabaseApi(context: Context) {
             .put("pincode", c.pincode.trim())
             .put("employees", c.employees ?: JSONObject.NULL)
             .put("annual_revenue", c.annualRevenue ?: JSONObject.NULL)
+            .put("lat", c.lat ?: JSONObject.NULL)
+            .put("lng", c.lng ?: JSONObject.NULL)
+            .put("comp_cameras", c.compCameras.trim())
+            .put("comp_telecom", c.compTelecom.trim())
+            .put("comp_access", c.compAccess.trim())
         if (isNew) request("POST", "/rest/v1/companies", o.toString())
         else request("PATCH", "/rest/v1/companies?id=eq.${c.id}", o.toString())
     }
@@ -182,7 +187,7 @@ class SupabaseApi(context: Context) {
         val all = mutableListOf<JSONObject>()
         var from = 0
         while (true) {
-            val arr = JSONArray(request("GET", "/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department,crm_event_id&order=plan_date.asc,seq.asc,id.asc&limit=$PAGE&offset=$from"))
+            val arr = JSONArray(request("GET", "/rest/v1/visits?select=id,plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department,crm_event_id,next_action,next_date,next_done,checkin_at,checkout_at&order=plan_date.asc,seq.asc,id.asc&limit=$PAGE&offset=$from"))
             for (i in 0 until arr.length()) all += arr.getJSONObject(i)
             if (arr.length() < PAGE) break
             from += PAGE
@@ -193,6 +198,8 @@ class SupabaseApi(context: Context) {
                 if (o.isNull("company_id")) null else o.getString("company_id"),
                 o.optString("company_name"), o.optString("visit_stage"), o.optString("contact_name"), o.optString("designation"),
                 o.str("status"), o.str("feedback"), o.str("contact_phone"), o.str("department"), o.str("crm_event_id"),
+                id = o.str("id"), nextAction = o.str("next_action"), nextDate = o.str("next_date"),
+                nextDone = o.optBoolean("next_done", false), checkinAt = o.str("checkin_at"), checkoutAt = o.str("checkout_at"),
             )
         }
     }
@@ -271,6 +278,110 @@ class SupabaseApi(context: Context) {
         }
     }
 
+
+    // ---------- Locations, visit tracking, deals, quotes, photos (app only; never the CRM) ----------
+
+    /** Sets or clears a company's map location without touching its other fields. */
+    suspend fun setLocation(companyId: String, lat: Double?, lng: Double?) {
+        val o = JSONObject().put("lat", lat ?: JSONObject.NULL).put("lng", lng ?: JSONObject.NULL)
+        request("PATCH", "/rest/v1/companies?id=eq.$companyId", o.toString())
+    }
+
+    /** Sets a company's website (used for a company added from a scanned card). */
+    suspend fun setWebsite(companyId: String, website: String) {
+        request("PATCH", "/rest/v1/companies?id=eq.$companyId", JSONObject().put("website", website.trim()).toString())
+    }
+
+    /** Saves a check-in or check-out time (ISO) on a visit, or clears it with null. */
+    suspend fun setCheck(visitId: String, field: String, iso: String?) {
+        require(field == "checkin_at" || field == "checkout_at")
+        request("PATCH", "/rest/v1/visits?id=eq.$visitId", JSONObject().put(field, iso ?: JSONObject.NULL).toString())
+    }
+
+    suspend fun setNextDone(visitId: String, done: Boolean) {
+        request("PATCH", "/rest/v1/visits?id=eq.$visitId", JSONObject().put("next_done", done).toString())
+    }
+
+    /** Every visit to one company, newest first. */
+    suspend fun companyVisits(companyId: String): List<Visit> {
+        val arr = JSONArray(request("GET", "/rest/v1/visits?company_id=eq.$companyId&order=plan_date.desc,seq.asc&select=*"))
+        return (0 until arr.length()).map { Visit.fromJson(arr.getJSONObject(it)) }
+    }
+
+    suspend fun deals(): List<Deal> {
+        val arr = JSONArray(request("GET", "/rest/v1/opportunities?select=*&order=created_at.desc"))
+        return (0 until arr.length()).map { Deal.fromJson(arr.getJSONObject(it)) }
+    }
+
+    suspend fun saveDeal(d: Deal) {
+        val o = d.toJson()
+        if (d.id.isBlank()) request("POST", "/rest/v1/opportunities", o.toString())
+        else request("PATCH", "/rest/v1/opportunities?id=eq.${d.id}", o.put("updated_at", java.time.OffsetDateTime.now().toString()).toString())
+    }
+
+    suspend fun deleteDeal(id: String) {
+        request("DELETE", "/rest/v1/opportunities?id=eq.$id")
+    }
+
+    suspend fun quotes(): List<Quote> {
+        val arr = JSONArray(request("GET", "/rest/v1/quotes?select=*&order=quote_date.desc,created_at.desc"))
+        return (0 until arr.length()).map { Quote.fromJson(arr.getJSONObject(it)) }
+    }
+
+    suspend fun saveQuote(q: Quote) {
+        if (q.id.isBlank()) request("POST", "/rest/v1/quotes", q.toJson().put("source", "manual").put("needs_review", false).toString())
+        else request("PATCH", "/rest/v1/quotes?id=eq.${q.id}", q.toJson().toString())
+    }
+
+    /** Marks a quote found by the mail check as checked, optionally linking it to a company. */
+    suspend fun confirmQuote(id: String, companyId: String?, companyName: String?) {
+        val o = JSONObject().put("needs_review", false)
+        if (companyId != null) o.put("company_id", companyId)
+        if (companyName != null) o.put("company_name", companyName)
+        request("PATCH", "/rest/v1/quotes?id=eq.$id", o.toString())
+    }
+
+    suspend fun deleteQuote(id: String) {
+        request("DELETE", "/rest/v1/quotes?id=eq.$id")
+    }
+
+    /** Photos of one visit ("visit_id") or of all visits to a company ("company_id"), oldest first. */
+    suspend fun visitPhotos(field: String, id: String): List<VisitPhoto> {
+        require(field == "visit_id" || field == "company_id")
+        val arr = JSONArray(request("GET", "/rest/v1/visit_photos?select=*&$field=eq.$id&order=created_at.asc"))
+        return (0 until arr.length()).map { VisitPhoto.fromJson(arr.getJSONObject(it)) }
+    }
+
+    /** The signed-in user's id (the access token's "sub"); photo files go in a folder named after it. */
+    private suspend fun userId(): String = withContext(Dispatchers.IO) {
+        refresh(force = false)
+        val token = prefs.getString("access_token", null) ?: throw ApiException("Please sign in again")
+        val part = token.split('.').getOrNull(1) ?: throw ApiException("Please sign in again")
+        val json = String(java.util.Base64.getUrlDecoder().decode(part.trimEnd('=')))
+        JSONObject(json).optString("sub").ifBlank { throw ApiException("Please sign in again") }
+    }
+
+    /** Uploads an already compressed JPEG for a visit, then adds its row. */
+    suspend fun addVisitPhoto(visitId: String, companyId: String?, jpeg: ByteArray) {
+        val path = "${userId()}/$visitId/${java.util.UUID.randomUUID()}.jpg"
+        requestBytes("POST", "/storage/v1/object/visit-photos/$path", jpeg, "image/jpeg")
+        val o = JSONObject().put("visit_id", visitId).put("company_id", companyId ?: JSONObject.NULL).put("path", path)
+        request("POST", "/rest/v1/visit_photos", o.toString())
+    }
+
+    /** A link to a photo file that works for an hour. */
+    suspend fun signedPhotoUrl(path: String): String {
+        val res = JSONObject(request("POST", "/storage/v1/object/sign/visit-photos/$path", JSONObject().put("expiresIn", 3600).toString()))
+        val signed = res.optString("signedURL").ifBlank { res.optString("signedUrl") }
+        if (signed.isBlank()) throw ApiException("Couldn't open the photo")
+        return baseUrl + "/storage/v1" + (if (signed.startsWith("/")) signed else "/$signed")
+    }
+
+    suspend fun deletePhoto(p: VisitPhoto) {
+        request("DELETE", "/storage/v1/object/visit-photos/${p.path}")
+        request("DELETE", "/rest/v1/visit_photos?id=eq.${p.id}")
+    }
+
     // ---------- HTTP ----------
 
     private suspend fun request(
@@ -293,6 +404,19 @@ class SupabaseApi(context: Context) {
         }
     }
 
+    /** Like [request], for a file body (photo upload). */
+    private suspend fun requestBytes(method: String, path: String, body: ByteArray, contentType: String): String = withContext(Dispatchers.IO) {
+        refresh(force = false)
+        val headers = mapOf("Content-Type" to contentType)
+        try {
+            rawRequest(method, path, null, prefs.getString("access_token", null), headers, body)
+        } catch (e: HttpException) {
+            if (e.code != 401) throw ApiException(e.message ?: "Request failed")
+            refresh(force = true)
+            wrap { rawRequest(method, path, null, prefs.getString("access_token", null), headers, body) }
+        }
+    }
+
     private inline fun wrap(block: () -> String): String =
         try { block() } catch (e: HttpException) { throw ApiException(e.message ?: "Request failed") }
 
@@ -302,6 +426,7 @@ class SupabaseApi(context: Context) {
         body: String?,
         token: String?,
         extraHeaders: Map<String, String>,
+        bytes: ByteArray? = null,
     ): String {
         val conn = URL(baseUrl + path).openConnection() as HttpURLConnection
         try {
@@ -313,9 +438,10 @@ class SupabaseApi(context: Context) {
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Accept", "application/json")
             extraHeaders.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-            if (body != null) {
+            val out = bytes ?: body?.toByteArray()
+            if (out != null) {
                 conn.doOutput = true
-                conn.outputStream.use { it.write(body.toByteArray()) }
+                conn.outputStream.use { it.write(out) }
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
