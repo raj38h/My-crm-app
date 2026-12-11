@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from './api.ts'
 import {
-  NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, daysText, emailProblem, rawDataMissing, rawDataQueue, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  CONTACT_DEPARTMENTS, CONTACT_TITLES, matchOption, NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, daysText, emailProblem, rawDataMissing, rawDataQueue, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
@@ -431,7 +431,7 @@ function PlanView(p: {
               <ContactChips people={p.contactsFor(v.companyId)} v={v} onPick={c => update(i, { ...v, contactName: c.name, designation: c.designation || v.designation, department: c.department })} />
               <div className="grid2">
                 <Field label="Contact person name"><input className="input" value={v.contactName} onChange={e => update(i, { ...v, contactName: e.target.value })} /></Field>
-                <Field label="Designation"><input className="input" value={v.designation} onChange={e => update(i, { ...v, designation: e.target.value })} /></Field>
+                <Field label="Designation"><OptionSelect options={CONTACT_TITLES} value={v.designation} onChange={s => update(i, { ...v, designation: s })} /></Field>
               </div>
               <Field label="Consultant / project name"><input className="input" value={v.consultant} onChange={e => update(i, { ...v, consultant: e.target.value })} /></Field>
             </div>
@@ -497,8 +497,8 @@ function ReportView(p: {
             })} />
             <div className="grid2">
               <Field label="Contact person name"><input className="input" value={v.contactName} onChange={e => update(i, { ...v, contactName: e.target.value })} /></Field>
-              <Field label="Designation"><input className="input" value={v.designation} onChange={e => update(i, { ...v, designation: e.target.value })} /></Field>
-              <Field label="Department"><input className="input" value={v.department} onChange={e => update(i, { ...v, department: e.target.value })} /></Field>
+              <Field label="Designation"><OptionSelect options={CONTACT_TITLES} value={v.designation} onChange={s => update(i, { ...v, designation: s })} /></Field>
+              <Field label="Department"><OptionSelect options={CONTACT_DEPARTMENTS} value={v.department} onChange={s => update(i, { ...v, department: s })} /></Field>
               <Field label="Contact no"><input className="input" type="tel" value={v.contactPhone} onChange={e => update(i, { ...v, contactPhone: e.target.value })} /></Field>
               <Field label="Email ID"><input className="input" type="email" value={v.contactEmail} onChange={e => update(i, { ...v, contactEmail: e.target.value })} /></Field>
             </div>
@@ -790,7 +790,8 @@ function CompanyForm({ initial, contacts, onSave, onCancel, onDelete }: { initia
       </Field>
       <div className="grid2">
         {f('crmAccountNo', 'A/C ID')}{f('industry', 'Industry')}
-        {f('contactName', 'Default contact')}{f('designation', 'Designation')}
+        {f('contactName', 'Default contact')}
+        <Field label="Designation"><OptionSelect options={CONTACT_TITLES} value={c.designation} onChange={s => setC({ ...c, designation: s })} /></Field>
         {f('cin', 'CIN')}{f('gstin', 'GSTIN')}
       </div>
       {f('subIndustry', 'Sub-industry')}
@@ -897,8 +898,8 @@ function ContactForm({ initial, companies, onSave, onCancel, onDelete }: {
         </select>
       </Field>
       <div className="grid2">
-        <Field label="Department"><input className="input" value={c.department} onChange={e => setC({ ...c, department: e.target.value })} /></Field>
-        <Field label="Designation"><input className="input" value={c.designation} onChange={e => setC({ ...c, designation: e.target.value })} /></Field>
+        <Field label="Department"><OptionSelect options={CONTACT_DEPARTMENTS} value={c.department} onChange={s => setC({ ...c, department: s })} /></Field>
+        <Field label="Designation"><OptionSelect options={CONTACT_TITLES} value={c.designation} onChange={s => setC({ ...c, designation: s })} /></Field>
       </div>
       <div className="grid2">
         <Field label="Phone"><input className="input" type="tel" value={c.phone} onChange={e => setC({ ...c, phone: e.target.value })} /></Field>
@@ -1036,6 +1037,18 @@ function StageSelect({ value, onChange }: { value: string; onChange: (s: string)
       <option value="">Choose…</option>
       {!known && value && <option value={value}>{value} (old)</option>}
       {VISIT_STAGES.map(s => <option key={s} value={s}>{s}</option>)}
+    </select>
+  )
+}
+
+/** A Vtiger picklist (Title, Department). A saved value that isn't on the list is kept until changed. */
+function OptionSelect({ options, value, onChange }: { options: string[]; value: string; onChange: (s: string) => void }) {
+  const match = matchOption(options, value)
+  return (
+    <select className="input" value={match ?? value} onChange={e => onChange(e.target.value)}>
+      <option value="">Choose…</option>
+      {!match && value.trim() && <option value={value}>{value} (old)</option>}
+      {options.map(s => <option key={s} value={s}>{s}</option>)}
     </select>
   )
 }

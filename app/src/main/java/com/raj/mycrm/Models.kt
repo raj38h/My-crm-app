@@ -191,6 +191,30 @@ fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key
 
 val OWNERSHIP_TYPES = listOf("PRIVATE", "PUBLIC", "GOVERNMENT", "OTHER")
 
+/** Contact "Title" options, same list and order as Vtiger's Contacts form. */
+val CONTACT_TITLES = listOf(
+    "CEO", "SUPPORT MANAGER", "SALES REPRESENTATIVE", "SUPPORT AGENT", "ADMIN MANAGER", "AREA MANAGER",
+    "ASSISTANT GENERAL MANAGER", "ASST. MANAGER", "ASST. VICE PRESIDENT", "BUSINESS DEVELOPMENT MANAGER",
+    "CHAIRMAN", "CHIEF EXECUTIVE", "CHIEF M.D", "CO-ORDINATOR", "CONSULTANT", "DY. GENERAL MANAGER",
+    "DY. MANAGER", "ENGINEER/EXECUTIVE", "EXEC. DIRECTOR", "GENERAL MANAGER", "HOD", "HR MANAGER", "IT HEAD",
+    "JT. SECRETARY", "MANAGER", "MANAGING DIRECTOR", "MKTG. ENGINEER", "OFFICE ASST.", "OTHERS",
+    "OWNER/PROPRIETOR", "PRESIDENT", "PRINCIPAL/DEAN", "PROFESSOR", "PURCHASE MANAGER", "PURCHASE OFFICER",
+    "REAL ESTATE MANAGER", "SALES DIRECTOR", "SCIENTIST", "SECRETARY", "SR. ENGINEER", "SR. EXECUTIVE",
+    "SR. MANAGER", "SR. VICE PRESIDENT", "STORE MANAGER", "VICE PRESIDENT", "Director", "Sales Manager",
+    "VICE MANAGER", "VICE DIRECTOR",
+)
+
+/** Contact "Department" options, same list and order as Vtiger's Contacts form. */
+val CONTACT_DEPARTMENTS = listOf(
+    "PURCHASE", "PRODUCTION", "PROCUREMENT", "WORKS / SITE", "RESEARCH & DEVELOPMENT", "DESIGN",
+    "MAINTENANCE", "PLANNING", "SALES & MARKETING", "ADMIN", "IT", "QUALITY CONTROL", "MECHANICAL",
+    "ELECTRICAL", "EXPORTS", "HR", "TECHNICAL", "FINANCE", "ACCOUNTS", "MATERIAL", "PROJECTS", "OUTSOURCING",
+    "OPERATIONS", "SERVICE", "BUSINESS DEVELOPMENT", "WELDING", "BUSINESS SUPPORT", "OTHERS",
+)
+
+/** The Vtiger option that matches a saved value (any case), or null when the value is not on the list. */
+fun matchOption(options: List<String>, value: String): String? = options.firstOrNull { it.equals(value.trim(), ignoreCase = true) }
+
 private val PUBLIC_MAIL = setOf(
     "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "yahoo.in", "hotmail.com", "outlook.com",
     "live.com", "msn.com", "rediffmail.com", "rediff.com", "icloud.com", "me.com", "aol.com",

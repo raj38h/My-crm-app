@@ -81,7 +81,11 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -199,6 +203,43 @@ private fun AppField(
         ),
         modifier = modifier,
     )
+}
+
+/**
+ * A Vtiger picklist (Title, Department). Type to narrow the list; only a listed option can be picked.
+ * A saved value that isn't on the list stays as it is until another option is picked.
+ */
+@Composable
+private fun ChoiceField(value: String, onChange: (String) -> Unit, label: String, options: List<String>) {
+    var open by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf<String?>(null) }
+    val shown = matchOption(options, value) ?: value
+    val filter = typed?.trim().orEmpty()
+    val list = if (filter.isEmpty()) options else options.filter { it.contains(filter, ignoreCase = true) }
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it; if (!it) typed = null }) {
+        OutlinedTextField(
+            value = typed ?: shown,
+            onValueChange = { typed = it; open = true },
+            label = { Text(label) },
+            placeholder = { Text("Choose or type to search") },
+            singleLine = true,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+            shape = MaterialTheme.shapes.small,
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedBorderColor = LocalExtra.current.border,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+            ),
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryEditable),
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false; typed = null }) {
+            if (list.isEmpty()) DropdownMenuItem(text = { Text("No match. Try OTHERS.") }, onClick = { typed = null })
+            list.forEach { o ->
+                DropdownMenuItem(text = { Text(o) }, onClick = { onChange(o); typed = null; open = false })
+            }
+        }
+    }
 }
 
 @Composable
@@ -754,7 +795,7 @@ private fun VisitCard(
                 }
             }
             AppField(visit.contactName, { onChange(visit.copy(contactName = it)) }, "Contact person name", leading = Icons.Filled.Person)
-            AppField(visit.designation, { onChange(visit.copy(designation = it)) }, "Designation")
+            ChoiceField(visit.designation, { onChange(visit.copy(designation = it)) }, "Designation", CONTACT_TITLES)
             AppField(visit.consultant, { onChange(visit.copy(consultant = it)) }, "Consultant / project name")
         }
     }
@@ -895,7 +936,7 @@ fun CompaniesScreen(state: AppState) {
                         }
                     }
                     AppField(c.contactName, { c = c.copy(contactName = it) }, "Contact person")
-                    AppField(c.designation, { c = c.copy(designation = it) }, "Designation")
+                    ChoiceField(c.designation, { c = c.copy(designation = it) }, "Designation", CONTACT_TITLES)
                     AppField(c.consultant, { c = c.copy(consultant = it) }, "Consultant / project")
                     AppField(c.crmAccountNo, { c = c.copy(crmAccountNo = it) }, "CRM account ID (ACC…)",
                         keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
@@ -1223,8 +1264,8 @@ private fun ReportCard(
                 }
             }
             AppField(visit.contactName, { onChange(visit.copy(contactName = it)) }, "Contact person name", leading = Icons.Filled.Person)
-            AppField(visit.department, { onChange(visit.copy(department = it)) }, "Department")
-            AppField(visit.designation, { onChange(visit.copy(designation = it)) }, "Designation")
+            ChoiceField(visit.department, { onChange(visit.copy(department = it)) }, "Department", CONTACT_DEPARTMENTS)
+            ChoiceField(visit.designation, { onChange(visit.copy(designation = it)) }, "Designation", CONTACT_TITLES)
             AppField(
                 visit.contactPhone, { onChange(visit.copy(contactPhone = it)) }, "Contact no",
                 leading = Icons.Filled.Call, keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -1670,8 +1711,8 @@ private fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClo
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppField(c.name, { c = c.copy(name = it) }, "Name")
-                AppField(c.department, { c = c.copy(department = it) }, "Department")
-                AppField(c.designation, { c = c.copy(designation = it) }, "Designation")
+                ChoiceField(c.department, { c = c.copy(department = it) }, "Department", CONTACT_DEPARTMENTS)
+                ChoiceField(c.designation, { c = c.copy(designation = it) }, "Designation", CONTACT_TITLES)
                 OutlinedButton(
                     onClick = { picking = true },
                     shape = MaterialTheme.shapes.small,

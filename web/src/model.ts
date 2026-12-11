@@ -166,6 +166,31 @@ export const contactLabel = (c: Contact) => [c.department, c.name, c.designation
 
 export const OWNERSHIP_TYPES = ['PRIVATE', 'PUBLIC', 'GOVERNMENT', 'OTHER']
 
+/** Contact "Title" options, same list and order as Vtiger's Contacts form. */
+export const CONTACT_TITLES = [
+  'CEO', 'SUPPORT MANAGER', 'SALES REPRESENTATIVE', 'SUPPORT AGENT', 'ADMIN MANAGER', 'AREA MANAGER',
+  'ASSISTANT GENERAL MANAGER', 'ASST. MANAGER', 'ASST. VICE PRESIDENT', 'BUSINESS DEVELOPMENT MANAGER',
+  'CHAIRMAN', 'CHIEF EXECUTIVE', 'CHIEF M.D', 'CO-ORDINATOR', 'CONSULTANT', 'DY. GENERAL MANAGER',
+  'DY. MANAGER', 'ENGINEER/EXECUTIVE', 'EXEC. DIRECTOR', 'GENERAL MANAGER', 'HOD', 'HR MANAGER', 'IT HEAD',
+  'JT. SECRETARY', 'MANAGER', 'MANAGING DIRECTOR', 'MKTG. ENGINEER', 'OFFICE ASST.', 'OTHERS',
+  'OWNER/PROPRIETOR', 'PRESIDENT', 'PRINCIPAL/DEAN', 'PROFESSOR', 'PURCHASE MANAGER', 'PURCHASE OFFICER',
+  'REAL ESTATE MANAGER', 'SALES DIRECTOR', 'SCIENTIST', 'SECRETARY', 'SR. ENGINEER', 'SR. EXECUTIVE',
+  'SR. MANAGER', 'SR. VICE PRESIDENT', 'STORE MANAGER', 'VICE PRESIDENT', 'Director', 'Sales Manager',
+  'VICE MANAGER', 'VICE DIRECTOR',
+]
+
+/** Contact "Department" options, same list and order as Vtiger's Contacts form. */
+export const CONTACT_DEPARTMENTS = [
+  'PURCHASE', 'PRODUCTION', 'PROCUREMENT', 'WORKS / SITE', 'RESEARCH & DEVELOPMENT', 'DESIGN', 'MAINTENANCE',
+  'PLANNING', 'SALES & MARKETING', 'ADMIN', 'IT', 'QUALITY CONTROL', 'MECHANICAL', 'ELECTRICAL', 'EXPORTS',
+  'HR', 'TECHNICAL', 'FINANCE', 'ACCOUNTS', 'MATERIAL', 'PROJECTS', 'OUTSOURCING', 'OPERATIONS', 'SERVICE',
+  'BUSINESS DEVELOPMENT', 'WELDING', 'BUSINESS SUPPORT', 'OTHERS',
+]
+
+/** The Vtiger option that matches a saved value (any case), or null when the value is not on the list. */
+export const matchOption = (options: string[], value: string): string | null =>
+  options.find(o => o.toLowerCase() === value.trim().toLowerCase()) ?? null
+
 const PUBLIC_MAIL = new Set([
   'gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.in', 'yahoo.in', 'hotmail.com', 'outlook.com',
   'live.com', 'msn.com', 'rediffmail.com', 'rediff.com', 'icloud.com', 'me.com', 'aol.com',
