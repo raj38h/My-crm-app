@@ -204,6 +204,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         refreshRows()
         val list2 = try { api.templates() } catch (e: ApiException) { emptyList() }
         templates.clear(); templates.addAll(list2)
+        handleOpen()
     }
 
     // ---------- Email templates ----------
@@ -334,6 +335,35 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
 
     fun eveningText() = ReportFormatter.report(date, visits) { accountNo(it) }
 
+    /** Where a notification asked to open ("assistant" or "report"); handled once the data has loaded. */
+    var pendingOpen: String? = null
+
+    fun handleOpen() {
+        val what = pendingOpen ?: return
+        pendingOpen = null
+        when (what) {
+            "assistant" -> screen = Screen.Assistant
+            "report" -> {
+                date = LocalDate.now()
+                openEveningReport()
+            }
+        }
+    }
+
+    /** Visits saved for today with no report status yet, for the evening reminder on the Plan screen. */
+    fun unreportedToday(): Int = if (!rowsLoaded) 0 else Assistant.unreportedToday(allRows, LocalDate.now())
+
+    /** Marks every visit in the report as Held (the default; this undoes Not Held / Rescheduled picks). */
+    fun markAllHeld() {
+        for (i in visits.indices) visits[i] = visits[i].copy(status = "Held")
+    }
+
+    /** Saves the day report as it is, without the review and WhatsApp step. */
+    fun saveReportNow() {
+        reviewingReport = true
+        saveOnly()
+    }
+
     /** Opens the evening report for the chosen date, filling contact phone/email from saved contacts. */
     fun openEveningReport() = task {
         val saved = api.visitsFor(date.toString())
@@ -450,21 +480,35 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val api = SupabaseApi(applicationContext)
         Assistant.schedule(applicationContext)
-        val openAssistant = intent?.getStringExtra("open") == "assistant"
+        Assistant.scheduleReportReminder(applicationContext)
+        // Only on a fresh start: after a rotation the same notification mustn't open the report again.
+        val open = if (savedInstanceState == null) intent?.getStringExtra("open") else null
         setContent {
             VisitPlanTheme {
-                Surface(color = MaterialTheme.colorScheme.background) { App(api, openAssistant) { state = it } }
+                Surface(color = MaterialTheme.colorScheme.background) { App(api, open) { state = it } }
             }
         }
+    }
+
+    /** A notification tapped while the app is already open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val s = state ?: return
+        s.pendingOpen = intent.getStringExtra("open") ?: return
+        if (s.screen != Screen.Login) s.handleOpen()
     }
 }
 
 @Composable
-fun App(api: SupabaseApi, openAssistant: Boolean = false, onState: (AppState) -> Unit = {}) {
+fun App(api: SupabaseApi, open: String? = null, onState: (AppState) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val state = remember {
-        AppState(api, scope, context.applicationContext).also { if (openAssistant && api.isSignedIn) it.screen = Screen.Assistant }
+        AppState(api, scope, context.applicationContext).also {
+            it.pendingOpen = open
+            if (open == "assistant" && api.isSignedIn) it.screen = Screen.Assistant
+        }
     }
     LaunchedEffect(state) { onState(state) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }

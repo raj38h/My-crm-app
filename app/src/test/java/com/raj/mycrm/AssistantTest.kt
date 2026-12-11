@@ -120,4 +120,11 @@ class AssistantTest {
         assertEquals(null, contactChange(v.copy(contactPhone = ""), listOf(known)))
         assertEquals(null, contactChange(v.copy(contactName = " "), emptyList()))
     }
+
+    @Test
+    fun unreportedToday() {
+        val rows = listOf(row("2026-12-11", "a", ""), row("2026-12-11", "b", ""), row("2026-12-11", "c"), row("2026-12-10", "a", ""))
+        assertEquals(2, Assistant.unreportedToday(rows, LocalDate.parse("2026-12-11")))
+        assertEquals(0, Assistant.unreportedToday(rows, LocalDate.parse("2026-12-12")))
+    }
 }

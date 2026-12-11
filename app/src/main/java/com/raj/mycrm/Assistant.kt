@@ -20,7 +20,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
@@ -136,6 +139,15 @@ object Assistant {
         return out
     }
 
+    /** Visits saved for [today] with no report status yet: today's day report is still to fill. */
+    fun unreportedToday(visits: List<VisitRow>, today: LocalDate): Int = visits.count { it.date == today && it.status.isBlank() }
+
+    /** From this hour the Plan screen reminds Raj to fill today's report. */
+    const val REPORT_BANNER_HOUR = 18
+
+    /** When the phone reminds Raj, if today's report is still blank. */
+    val REPORT_REMINDER_TIME: LocalTime = LocalTime.of(18, 30)
+
     /** Where a held visit stands in the CRM, for the History screen. Same rules as the to-dos above; "" = not tracked. */
     fun syncState(v: VisitRow, accountNo: String, today: LocalDate): String = when {
         v.status in NOT_HELD -> ""
@@ -173,6 +185,31 @@ object Assistant {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork("assistant", ExistingPeriodicWorkPolicy.KEEP, req)
     }
 
+    /** Once a day at [REPORT_REMINDER_TIME] (when online): a reminder if today's report is still blank. */
+    fun scheduleReportReminder(context: Context) {
+        val now = LocalDateTime.now()
+        var next = now.toLocalDate().atTime(REPORT_REMINDER_TIME)
+        if (!next.isAfter(now)) next = next.plusDays(1)
+        val req = PeriodicWorkRequestBuilder<ReportReminderWorker>(1, TimeUnit.DAYS)
+            .setInitialDelay(Duration.between(now, next).toMinutes(), TimeUnit.MINUTES)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("report-reminder", ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    /** Shows "Fill today's report" when today's plan has visits with no report status. Tapping it opens the report. */
+    suspend fun remindReport(context: Context, api: SupabaseApi) {
+        if (!api.isSignedIn) return
+        // A late run (the phone was off) mustn't remind in the morning about a day that has just started.
+        if (LocalTime.now().hour < REPORT_BANNER_HOUR - 1) return
+        val n = api.visitsFor(LocalDate.now().toString()).count { it.status.isBlank() }
+        if (n == 0) return
+        notify(
+            context, id = 2, open = "report", title = "Fill today's report",
+            lines = listOf("$n visit${if (n == 1) "" else "s"} from today ${if (n == 1) "has" else "have"} no report yet. Tap to fill it."),
+        )
+    }
+
     /** Compares with the last check and shows a notification for what changed. The first check only remembers. */
     suspend fun check(context: Context, api: SupabaseApi) {
         if (!api.isSignedIn) return
@@ -184,18 +221,18 @@ object Assistant {
         prefs.edit().putString("seen", seenToJson(now)).apply()
         if (prev == null) return
         val lines = changes(seenFromJson(prev), now, companies, visits)
-        if (lines.isNotEmpty()) notify(context, lines)
+        if (lines.isNotEmpty()) notify(context, id = 1, open = "assistant", title = "CRM assistant", lines = lines)
     }
 
-    private fun notify(context: Context, lines: List<String>) {
+    private fun notify(context: Context, id: Int, open: String, title: String, lines: List<String>) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "CRM assistant", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(
-            context, 0,
-            Intent(context, MainActivity::class.java).putExtra("open", "assistant").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        val tap = PendingIntent.getActivity(
+            context, id,
+            Intent(context, MainActivity::class.java).putExtra("open", open).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val style = NotificationCompat.InboxStyle()
@@ -203,14 +240,14 @@ object Assistant {
         if (lines.size > 6) style.setSummaryText("+${lines.size - 6} more")
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("CRM assistant")
+            .setContentTitle(title)
             .setContentText(lines.first() + if (lines.size > 1) " (+${lines.size - 1})" else "")
             .setStyle(style)
-            .setContentIntent(open)
+            .setContentIntent(tap)
             .setAutoCancel(true)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(1, n)
+            NotificationManagerCompat.from(context).notify(id, n)
         } catch (_: SecurityException) {
         }
     }
@@ -219,6 +256,15 @@ object Assistant {
 class AssistantWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
         Assistant.check(applicationContext, SupabaseApi(applicationContext))
+        Result.success()
+    } catch (e: Exception) {
+        Result.retry()
+    }
+}
+
+class ReportReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = try {
+        Assistant.remindReport(applicationContext, SupabaseApi(applicationContext))
         Result.success()
     } catch (e: Exception) {
         Result.retry()

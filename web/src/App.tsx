@@ -5,7 +5,7 @@ import {
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
-import { TODO_KINDS, TODO_TITLES, assistantTodos, syncState, todoChanges, type Todo, type TodoSeen } from './assistant.ts'
+import { REPORT_BANNER_HOUR, TODO_KINDS, TODO_TITLES, assistantTodos, syncState, todoChanges, unreportedToday, type Todo, type TodoSeen } from './assistant.ts'
 import { trackerSheet, verticalSheet } from './sheets.ts'
 import { buildXlsx } from './xlsx.ts'
 import { PLACEHOLDERS, fillTemplate, gmailUrl, mailtoUrl, type EmailContext, type EmailTemplate } from './email.ts'
@@ -49,6 +49,8 @@ export default function App() {
   const [date, setDate] = useState(todayIso())
   // The calendar day, kept current while the page stays open (overnight, or in a background tab).
   const [today, setToday] = useState(todayIso())
+  // The hour, kept current, so the evening report reminder shows up without a reload.
+  const [hour, setHour] = useState(new Date().getHours())
   /** How many visits are saved in the database for the chosen date (the plan on screen may be cleared). */
   const [daySaved, setDaySaved] = useState(0)
   const [contactsLoaded, setContactsLoaded] = useState(false)
@@ -94,6 +96,7 @@ export default function App() {
   // On a new day, a page still showing yesterday moves to today, so the morning plan isn't saved over yesterday's.
   useEffect(() => {
     const check = () => {
+      setHour(new Date().getHours())
       const t = todayIso()
       if (t === today) return
       setDate(d => (d === today ? t : d))
@@ -119,6 +122,17 @@ export default function App() {
       new Notification('CRM assistant', { body: lines.slice(0, 5).join('\n') + (lines.length > 5 ? `\n+${lines.length - 5} more` : ''), icon: '/icon.svg' })
     }
   }, [todos]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Evening reminder: today's visits with no report status yet. One browser alert a day while the page is open.
+  const unreported = allRows ? unreportedToday(allRows, today) : 0
+  const remindReport = unreported > 0 && hour >= REPORT_BANNER_HOUR
+  useEffect(() => {
+    if (!remindReport || localStorage.getItem('report_reminded') === today) return
+    localStorage.setItem('report_reminded', today)
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification("Fill today's report", { body: `${unreported} visit${unreported === 1 ? '' : 's'} from today ${unreported === 1 ? 'has' : 'have'} no report yet.`, icon: '/icon.svg' })
+    }
+  }, [remindReport, today]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load the saved plan (and the report, which starts from it) whenever the date changes.
   useEffect(() => {
@@ -218,6 +232,12 @@ export default function App() {
       </header>
 
       <main className="main">
+        {tab === 'plan' && remindReport && (
+          <div className="note remind">
+            <span>Today's report isn't filled yet ({unreported} visit{unreported === 1 ? '' : 's'}).</span>
+            <button className="link" onClick={() => { setDate(today); setTab('report') }}>Fill now</button>
+          </div>
+        )}
         {tab === 'plan' && (
           <PlanView
             companies={companies} plan={plan} setPlan={setPlan} savedCount={savedCount} daySaved={daySaved}
@@ -242,6 +262,8 @@ export default function App() {
               ctx: { name: v.contactName, company: v.companyName, designation: v.designation, date, stage: v.visitStage },
             })}
             onReview={() => setReview({ kind: 'report', text: reportText(date, reportRows, accountNo) })}
+            onSaveNow={() => saveAndSend('report', reportText(date, reportRows, accountNo), false)}
+            saving={busy > 0}
           />
         )}
         {tab === 'history' && (
@@ -250,7 +272,7 @@ export default function App() {
             onEdit={d => { setDate(d); setTab('plan') }}
           />
         )}
-        {tab === 'companies' && <CompaniesView companies={companies} contacts={contacts} reload={reloadCompanies} run={run} say={say} />}
+        {tab === 'companies' && <CompaniesView companies={companies} contacts={contacts} reload={reloadCompanies} reloadContacts={reloadContacts} run={run} say={say} />}
         {tab === 'contacts' && (
           <ContactsView contacts={contacts} companies={companies} today={today} reload={reloadContacts} run={run}
             onEmail={c => setEmailing({
@@ -425,8 +447,15 @@ function PlanView(p: {
 function ReportView(p: {
   rows: Visit[]; setRows: (f: (v: Visit[]) => Visit[]) => void; contactsFor: (id: string | null) => Contact[]
   accountNo: (id: string | null) => string; goPlan: () => void; onReview: () => void; onEmail: (v: Visit) => void
+  onSaveNow: () => void; saving: boolean
 }) {
   const update = (i: number, v: Visit) => p.setRows(() => p.rows.map((x, j) => (j === i ? v : x)))
+  // Spoken feedback is added to what is already typed (read fresh, as the note may change while listening).
+  const addSpoken = (i: number, said: string) => p.setRows(rows => rows.map((x, j) => {
+    if (j !== i) return x
+    const t = said.charAt(0).toUpperCase() + said.slice(1)
+    return { ...x, feedback: x.feedback.trim() ? x.feedback.trimEnd() + ' ' + t : t }
+  }))
   if (!p.rows.length) return (
     <div className="panel"><div className="empty big">
       No plan saved for this date yet. <button className="link" onClick={p.goPlan}>Make today's plan</button>
@@ -437,6 +466,13 @@ function ReportView(p: {
       <div className="panel-head">
         <h2>What happened at each visit</h2>
         <button className="btn primary" onClick={p.onReview}>Review report →</button>
+      </div>
+      <div className="note">
+        <span>All visits start as Held. Change only the ones that didn't happen{speechApi() ? ', speak each note,' : ''} then save.</span>
+        <span className="row gap">
+          <button className="btn soft" onClick={() => p.setRows(() => p.rows.map(v => ({ ...v, status: 'Held' })))}>✓ All held</button>
+          <button className="btn primary" disabled={p.saving} onClick={p.onSaveNow}>Save report</button>
+        </span>
       </div>
       <div className="cards two">
         {p.rows.map((v, i) => (
@@ -467,12 +503,45 @@ function ReportView(p: {
               <Field label="Email ID"><input className="input" type="email" value={v.contactEmail} onChange={e => update(i, { ...v, contactEmail: e.target.value })} /></Field>
             </div>
             <Field label="Consultant / project name"><input className="input" value={v.consultant} onChange={e => update(i, { ...v, consultant: e.target.value })} /></Field>
-            <Field label="Feedback"><textarea className="input area" placeholder="What was discussed" value={v.feedback} onChange={e => update(i, { ...v, feedback: e.target.value })} /></Field>
+            <Field label="Feedback">
+              <textarea className="input area" placeholder="What was discussed" value={v.feedback} onChange={e => update(i, { ...v, feedback: e.target.value })} />
+              <MicButton onText={t => addSpoken(i, t)} />
+            </Field>
           </div>
         ))}
       </div>
     </section>
   )
+}
+
+type SpeechResultList = ArrayLike<ArrayLike<{ transcript: string }>>
+interface Recognizer {
+  lang: string; interimResults: boolean; maxAlternatives: number
+  onresult: ((e: { results: SpeechResultList }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null
+  start: () => void
+}
+
+/** The browser's speech to text (Chrome, Edge, Safari), or null where there is none. */
+function speechApi(): (new () => Recognizer) | null {
+  const w = window as unknown as { SpeechRecognition?: new () => Recognizer; webkitSpeechRecognition?: new () => Recognizer }
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
+}
+
+function MicButton({ onText }: { onText: (t: string) => void }) {
+  const [on, setOn] = useState(false)
+  const Rec = speechApi()
+  if (!Rec) return null
+  const listen = () => {
+    if (on) return
+    const r = new Rec()
+    r.lang = 'en-IN'; r.interimResults = false; r.maxAlternatives = 1
+    r.onresult = e => { const t = e.results[0]?.[0]?.transcript?.trim(); if (t) onText(t) }
+    r.onerror = () => setOn(false)
+    r.onend = () => setOn(false)
+    setOn(true)
+    try { r.start() } catch { setOn(false) }
+  }
+  return <button type="button" className={'btn soft mic' + (on ? ' on' : '')} onClick={listen}>{on ? '● Listening…' : '🎤 Speak'}</button>
 }
 
 // ---------------- History ----------------
@@ -613,9 +682,10 @@ function download(name: string, bytes: Uint8Array) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }
 
-function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: () => void; run: (f: () => Promise<void>) => Promise<void>; say: (s: string) => void }) {
+function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: () => void; reloadContacts: () => void; run: (f: () => Promise<void>) => Promise<void>; say: (s: string) => void }) {
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<null | { c: Company; isNew: boolean }>(null)
+  const [adding, setAdding] = useState<Contact | null>(null)
   const [settings, setSettings] = useState<Profile | null>(null)
   const [filter, setFilter] = useState('All')
   const people = (id: string) => p.contacts.filter(x => x.companyId === id)
@@ -647,7 +717,7 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
       </div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>#</th><th>Company</th><th>A/C ID</th><th>Type</th><th>Industry</th><th>Contact</th></tr></thead>
+          <thead><tr><th>#</th><th>Company</th><th>A/C ID</th><th>Type</th><th>Industry</th><th>Contact</th><th></th></tr></thead>
           <tbody>
             {list.map(c => (
               <tr key={c.id} onClick={() => setEdit({ c, isNew: false })}>
@@ -657,6 +727,10 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
                 <td><TypeTag type={c.customerType} /></td>
                 <td>{c.industry}</td>
                 <td>{[c.contactName, c.designation].filter(Boolean).join(' · ')}</td>
+                <td onClick={e => e.stopPropagation()}>
+                  <button className="btn soft small" title={`Add a contact at ${c.name}`}
+                    onClick={() => setAdding({ id: '', companyId: c.id, name: '', designation: '', phone: '', email: '', department: '' })}>+ Contact</button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -671,6 +745,18 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
               p.run(async () => { await api.deleteCompany(edit.c.id); setEdit(null); p.reload() })
             }}
             onSave={c => p.run(async () => { await api.saveCompany(c, edit.isNew); setEdit(null); p.reload() })} />
+        </Modal>
+      )}
+      {adding && (
+        <Modal title="Add contact" onClose={() => setAdding(null)}>
+          <ContactForm initial={adding} companies={p.companies} onCancel={() => setAdding(null)}
+            onSave={c => p.run(async () => {
+              await api.saveContact(c, true)
+              setAdding(null)
+              p.reloadContacts()
+              const co = p.companies.find(x => x.id === c.companyId)
+              p.say(co && !co.crmAccountNo.trim() ? `${c.name.trim()} added. Raw Data is now on the list for ${co.name}.` : `${c.name.trim()} added`)
+            })} />
         </Modal>
       )}
       {settings && (

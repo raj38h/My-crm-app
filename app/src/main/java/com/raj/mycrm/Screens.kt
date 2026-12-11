@@ -4,6 +4,11 @@ package com.raj.mycrm
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -43,6 +48,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Assignment
@@ -172,12 +180,14 @@ private fun AppField(
     keyboard: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
     password: Boolean = false,
     singleLine: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         leadingIcon = leading?.let { { Icon(it, null) } },
+        trailingIcon = trailing,
         singleLine = singleLine,
         keyboardOptions = keyboard,
         visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
@@ -438,6 +448,23 @@ fun PlanScreen(state: AppState) {
                 Busy(state)
             }
             item { UpdateBanner(state) }
+            val unreported = state.unreportedToday()
+            if (unreported > 0 && LocalTime.now().hour >= Assistant.REPORT_BANNER_HOUR) item {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = x.sun.copy(alpha = 0.25f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Today's report isn't filled yet ($unreported visit${if (unreported == 1) "" else "s"}).",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { state.date = LocalDate.now(); state.openEveningReport() }) { Text("Fill now") }
+                    }
+                }
+            }
             if (state.savedCount > 0 && state.visits.isNotEmpty()) item {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -770,6 +797,7 @@ fun CompaniesScreen(state: AppState) {
     var settings by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
+    var addingContact by remember { mutableStateOf<Contact?>(null) }
     val filtered = state.companies.filter { c ->
         c.name.contains(query.trim(), ignoreCase = true) && when (filter) {
             "All" -> true
@@ -840,6 +868,9 @@ fun CompaniesScreen(state: AppState) {
                                         Text(sub, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1)
                                     }
                                 }
+                            }
+                            IconButton(onClick = { addingContact = Contact("", c.id, "", "", "") }) {
+                                Icon(Icons.Filled.PersonAdd, "Add contact", tint = MaterialTheme.colorScheme.primary)
                             }
                             IconButton(onClick = { isNew = false; editing = c }) { Icon(Icons.Filled.Edit, "Edit") }
                             IconButton(onClick = { deleting = c }) { Icon(Icons.Filled.Delete, "Delete") }
@@ -921,6 +952,10 @@ fun CompaniesScreen(state: AppState) {
             },
             dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
         )
+    }
+
+    addingContact?.let { start ->
+        ContactDialog(state, start, isNew = true, onClose = { addingContact = null })
     }
 
     deleting?.let { c ->
@@ -1020,6 +1055,32 @@ fun CompaniesScreen(state: AppState) {
 @Composable
 fun ReportScreen(state: AppState) {
     val context = LocalContext.current
+    val x = LocalExtra.current
+    // Speech to text for a visit's feedback: the phone's own voice typing, added to what is already there.
+    var speakingFor by remember { mutableStateOf(-1) }
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val said = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
+        val i = speakingFor
+        speakingFor = -1
+        if (said.isNotEmpty() && i in state.visits.indices) {
+            val v = state.visits[i]
+            val text = said.replaceFirstChar { it.uppercase() }
+            state.visits[i] = v.copy(feedback = if (v.feedback.isBlank()) text else v.feedback.trimEnd() + " " + text)
+        }
+    }
+    fun speak(i: Int) {
+        speakingFor = i
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say what was discussed")
+        try {
+            speech.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            speakingFor = -1
+            state.toast("Voice typing isn't available on this phone")
+        }
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -1045,6 +1106,32 @@ fun ReportScreen(state: AppState) {
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                item {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = x.primarySoft,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "All visits start as Held. Change only the ones that didn't happen, tap the mic to speak each note, then save.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { state.markAllHeld() }, shape = pill) {
+                                    Icon(Icons.Filled.DoneAll, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("All held")
+                                }
+                                Button(onClick = { state.saveReportNow() }, enabled = !state.busy, shape = pill) {
+                                    Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Save report")
+                                }
+                            }
+                        }
+                    }
+                }
                 itemsIndexed(state.visits, key = { _, v -> v.companyId ?: v.companyName }) { i, v ->
                     ReportCard(
                         index = i,
@@ -1053,6 +1140,7 @@ fun ReportScreen(state: AppState) {
                         accountNo = state.accountNo(v.companyId),
                         onChange = { if (i < state.visits.size) state.visits[i] = it },
                         onEmail = { state.emailVisit(v) },
+                        onSpeak = { speak(i) },
                     )
                 }
             }
@@ -1068,6 +1156,7 @@ private fun ReportCard(
     accountNo: String,
     onChange: (Visit) -> Unit,
     onEmail: () -> Unit,
+    onSpeak: () -> Unit,
 ) {
     val x = LocalExtra.current
     Surface(
@@ -1151,6 +1240,9 @@ private fun ReportCard(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp),
                 keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 singleLine = false,
+                trailing = {
+                    IconButton(onClick = onSpeak) { Icon(Icons.Filled.Mic, "Speak the feedback", tint = MaterialTheme.colorScheme.primary) }
+                },
             )
         }
     }
@@ -1546,52 +1638,7 @@ fun ContactsScreen(state: AppState) {
     }
 
     editing?.let { start ->
-        var c by remember(start) { mutableStateOf(start) }
-        var picking by remember(start) { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(if (isNew) "Add contact" else "Edit contact") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppField(c.name, { c = c.copy(name = it) }, "Name")
-                    AppField(c.department, { c = c.copy(department = it) }, "Department")
-                    AppField(c.designation, { c = c.copy(designation = it) }, "Designation")
-                    OutlinedButton(
-                        onClick = { picking = true },
-                        shape = MaterialTheme.shapes.small,
-                        border = BorderStroke(1.dp, x.border),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Filled.Business, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(state.companyName(c.companyId).ifBlank { "Choose company" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    AppField(c.phone, { c = c.copy(phone = it) }, "Phone", keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone))
-                    AppField(c.email, { c = c.copy(email = it.trim()) }, "Company email", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
-                    emailProblem(c.email)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                    if (!isNew) TextButton(onClick = { deleting = start; editing = null }) {
-                        Text("Delete contact", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = c.name.isNotBlank() && emailProblem(c.email) == null,
-                    onClick = {
-                        val toSave = c
-                        val creating = isNew
-                        editing = null
-                        state.task {
-                            state.api.saveContact(toSave, creating)
-                            val people = state.api.contacts()
-                            state.contacts.clear(); state.contacts.addAll(people)
-                        }
-                    },
-                ) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
-        )
-        if (picking) CompanyPicker(state, onPick = { c = c.copy(companyId = it.id); picking = false }, onDismiss = { picking = false })
+        ContactDialog(state, start, isNew, onClose = { editing = null }, onDelete = { deleting = start; editing = null })
     }
 
     deleting?.let { c ->
@@ -1610,6 +1657,59 @@ fun ContactsScreen(state: AppState) {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClose: () -> Unit, onDelete: () -> Unit = {}) {
+    val x = LocalExtra.current
+    var c by remember(start) { mutableStateOf(start) }
+    var picking by remember(start) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (isNew) "Add contact" else "Edit contact") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppField(c.name, { c = c.copy(name = it) }, "Name")
+                AppField(c.department, { c = c.copy(department = it) }, "Department")
+                AppField(c.designation, { c = c.copy(designation = it) }, "Designation")
+                OutlinedButton(
+                    onClick = { picking = true },
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, x.border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.Business, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(state.companyName(c.companyId).ifBlank { "Choose company" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                AppField(c.phone, { c = c.copy(phone = it) }, "Phone", keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                AppField(c.email, { c = c.copy(email = it.trim()) }, "Company email", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+                emailProblem(c.email)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                if (!isNew) TextButton(onClick = onDelete) {
+                    Text("Delete contact", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = c.name.isNotBlank() && emailProblem(c.email) == null,
+                onClick = {
+                    val toSave = c
+                    val creating = isNew
+                    onClose()
+                    state.task {
+                        state.api.saveContact(toSave, creating)
+                        val people = state.api.contacts()
+                        state.contacts.clear(); state.contacts.addAll(people)
+                        val co = state.companies.firstOrNull { it.id == toSave.companyId }
+                        if (creating && co != null && co.crmAccountNo.isBlank()) state.toast("${toSave.name.trim()} added. Raw Data is now on the list for ${co.name}.")
+                    }
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+    if (picking) CompanyPicker(state, onPick = { c = c.copy(companyId = it.id); picking = false }, onDismiss = { picking = false })
 }
 
 // ---------------- Email templates ----------------

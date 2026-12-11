@@ -154,3 +154,9 @@ a.btn { text-decoration: none; display: inline-block; }
 .steps { margin: 0 0 16px; padding-left: 20px; line-height: 1.7; }
 .area.tall { min-height: 220px; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+
+/* Evening reminder on the Plan tab, small buttons in tables, and the voice note button. */
+.note.remind { background: rgba(255, 194, 61, .22); }
+.btn.small { padding: 6px 12px; font-size: .8rem; white-space: nowrap; }
+.btn.mic { margin-top: 6px; padding: 6px 14px; font-size: .85rem; }
+.btn.mic.on { background: var(--primary); color: #fff; }

@@ -101,6 +101,14 @@ export function syncState(v: VisitRow, accountNo: string, today: string): SyncSt
   return accountNo.trim() ? 'Waiting' : 'Needs A/C ID'
 }
 
+/** Visits saved for today with no report status yet: today's day report is still to fill. */
+export function unreportedToday(visits: VisitRow[], today: string): number {
+  return visits.filter(v => v.date === today && !v.status).length
+}
+
+/** From this hour the Plan tab reminds Raj to fill today's report (and the open page sends one browser alert). */
+export const REPORT_BANNER_HOUR = 18
+
 /** What the last check remembered: enough to tell what is new and what got done. */
 export interface TodoSeen { key: string; kind: TodoKind; company: string; late?: boolean }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assistantTodos, syncState, todoChanges } from './assistant.ts'
+import { assistantTodos, syncState, todoChanges, unreportedToday } from './assistant.ts'
 import { contactChange, emptyCompany, visitFromCompany, type Contact, type VisitRow } from './model.ts'
 
 const withAc = { ...emptyCompany(), id: 'a', name: 'Alpha', crmAccountNo: 'ACC1' }
@@ -90,4 +90,10 @@ test('sync state of visits for History', () => {
   assert.equal(syncState(row('2026-12-10', 'a', 'Cancelled'), 'ACC1', t), '')
   assert.equal(syncState(row('2026-11-20', 'a', ''), 'ACC1', t), '')
   assert.equal(syncState(row('2026-12-12', 'a', ''), 'ACC1', t), '')
+})
+
+test('unreported today: visits saved for today with no status', () => {
+  const rows = [row('2026-12-11', 'a', ''), row('2026-12-11', 'b', ''), row('2026-12-11', 'c'), row('2026-12-10', 'a', '')]
+  assert.equal(unreportedToday(rows, '2026-12-11'), 2)
+  assert.equal(unreportedToday(rows, '2026-12-12'), 0)
 })
