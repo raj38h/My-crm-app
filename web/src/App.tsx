@@ -1,16 +1,26 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api.ts'
 import {
-  CONTACT_DEPARTMENTS, CONTACT_TITLES, companyByName, contactsWithoutCompany, fillFromPhone, matchOption, type PhoneContact, NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, daysText, emailProblem, rawDataMissing, rawDataQueue, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  CONTACT_DEPARTMENTS, CONTACT_TITLES, contactsWithoutCompany, NOT_HELD, VISIT_STATUSES, daysText, rawDataQueue, rawDataState, COMPANY_FILTERS, competitorText, crmStatus, dmyShort, emptyCompany, hasCompetitorInfo, openNextActions, waNumber, todayIso, visitFromCompany,
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
+import { CompanyForm, ContactForm, SimilarHint, saveContactAndCompany } from './forms.tsx'
+import { ContactChips, Field, Initials, Modal, OptionSelect, StageSelect, TypeTag, download, shortDate, type Run, type Say } from './ui.tsx'
+import { DealsView } from './Deals.tsx'
+import { SearchView } from './SearchView.tsx'
+import { TimelineModal } from './Timeline.tsx'
+import { VisitPhotos } from './Photos.tsx'
+import { CheckInOut, ThankYouButton } from './visitbits.tsx'
 import { planText, reportText } from './report.ts'
 import { REPORT_BANNER_HOUR, TODO_KINDS, TODO_TITLES, assistantTodos, syncState, todoChanges, unreportedToday, type Todo, type TodoSeen } from './assistant.ts'
 import { trackerSheet, verticalSheet } from './sheets.ts'
 import { buildXlsx } from './xlsx.ts'
 import { PLACEHOLDERS, fillTemplate, gmailUrl, mailtoUrl, type EmailContext, type EmailTemplate } from './email.ts'
 
-type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts' | 'templates' | 'assistant'
+type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts' | 'map' | 'deals' | 'search' | 'templates' | 'assistant'
+
+// The map (Leaflet) loads only when the Map tab opens.
+const MapView = lazy(() => import('./MapView.tsx').then(m => ({ default: m.MapView })))
 
 const APK_URL = 'https://github.com/raj38h/My-crm-app/releases/latest'
 const SYNC_TEXT = 'Sync CRM now'
@@ -65,6 +75,13 @@ export default function App() {
   const [allRows, setAllRows] = useState<VisitRow[] | null>(null)
   const [templates, setTemplates] = useState<EmailTemplate[]>([])
   const [emailing, setEmailing] = useState<null | { to: string; ctx: EmailContext }>(null)
+  // Company and contact editors and the account timeline, opened from any tab (Companies, Map, Search…).
+  const [coEdit, setCoEdit] = useState<null | { c: Company; isNew: boolean }>(null)
+  const [ctEdit, setCtEdit] = useState<null | { c: Contact; isNew: boolean }>(null)
+  const [timeline, setTimeline] = useState<Company | null>(null)
+  const [ownerName, setOwnerName] = useState('')
+  /** A company to add once the plan for today has loaded (Add to plan from the map on another day). */
+  const pendingAdd = useRef<Company | null>(null)
 
   const say = useCallback((msg: string) => {
     setToast(msg)
@@ -91,6 +108,7 @@ export default function App() {
     reloadContacts()
     reloadVisits()
     reloadTemplates()
+    api.profile().then(p => setOwnerName(p.ownerName), () => {})
   }, [signedIn, reloadCompanies, reloadContacts, reloadVisits, reloadTemplates])
 
   // On a new day, a page still showing yesterday moves to today, so the morning plan isn't saved over yesterday's.
@@ -143,8 +161,11 @@ export default function App() {
       setReport(saved)
       setSavedCount(saved.length)
       setDaySaved(saved.length)
+      const add = pendingAdd.current
+      pendingAdd.current = null
+      if (add && !saved.some(v => v.companyId === add.id)) addVisit(add)
     })
-  }, [signedIn, date, run])
+  }, [signedIn, date, run]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const accountNo = useCallback((id: string | null) => companies.find(c => c.id === id)?.crmAccountNo ?? '', [companies])
   const contactsFor = useCallback((id: string | null) => contacts.filter(c => c.companyId && c.companyId === id), [contacts])
@@ -157,11 +178,23 @@ export default function App() {
 
   function toggle(c: Company) {
     if (plan.some(v => v.companyId === c.id)) { setPlan(plan.filter(v => v.companyId !== c.id)); return }
+    addVisit(c)
+  }
+
+  /** Adds today's visit to the plan: from the map, the plan opens on today with the company added. */
+  function addToPlan(c: Company) {
+    setTab('plan')
+    if (date !== today) { pendingAdd.current = c; setDate(today); return }
+    if (!plan.some(v => v.companyId === c.id)) addVisit(c)
+  }
+
+  /** A new visit for a company, filled from its contacts and the last visit there. */
+  function addVisit(c: Company, day = date) {
     let v = visitFromCompany(c)
     const people = contactsFor(c.id)
     if (!v.contactName && people.length) v = { ...v, contactName: people[0].name, designation: v.designation || people[0].designation }
-    setPlan(p => [...p, v])
-    api.lastVisit(c.id, date).then(last => {
+    setPlan(p => (p.some(x => x.companyId === c.id) ? p : [...p, v]))
+    api.lastVisit(c.id, day).then(last => {
       if (!last) return
       setPlan(p => p.map(x => x.companyId !== c.id ? x : {
         ...x,
@@ -203,7 +236,7 @@ export default function App() {
           <div className="hero-top">
             <div className="brand"><img src="/icon.svg" alt="" /> Visit Plan</div>
             <nav className="tabs">
-              {([['plan', "Today's Plan"], ['report', 'Day report'], ['history', 'History'], ['companies', 'Companies'], ['contacts', 'Contacts'], ['templates', 'Templates'], ['assistant', 'Assistant']] as [Tab, string][])
+              {([['plan', "Today's Plan"], ['report', 'Day report'], ['history', 'History'], ['companies', 'Companies'], ['contacts', 'Contacts'], ['map', 'Map'], ['deals', 'Deals'], ['search', '🔍 Search'], ['templates', 'Templates'], ['assistant', 'Assistant']] as [Tab, string][])
                 .map(([t, label]) => (
                   <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
                     {label}{t === 'assistant' && todos.length > 0 && <span className="count">{todos.length}</span>}
@@ -263,7 +296,7 @@ export default function App() {
             })}
             onReview={() => setReview({ kind: 'report', text: reportText(date, reportRows, accountNo) })}
             onSaveNow={() => saveAndSend('report', reportText(date, reportRows, accountNo), false)}
-            saving={busy > 0}
+            saving={busy > 0} run={run} say={say} ownerName={ownerName}
           />
         )}
         {tab === 'history' && (
@@ -272,17 +305,33 @@ export default function App() {
             onEdit={d => { setDate(d); setTab('plan') }}
           />
         )}
-        {tab === 'companies' && <CompaniesView companies={companies} contacts={contacts} reload={reloadCompanies} reloadContacts={reloadContacts} run={run} say={say} />}
+        {tab === 'companies' && (
+          <CompaniesView companies={companies} contacts={contacts} run={run} say={say} onProfile={pr => setOwnerName(pr.ownerName)}
+            onEdit={(c, isNew) => setCoEdit({ c, isNew })} onTimeline={setTimeline}
+            onAddContact={c => setCtEdit({ c: { id: '', companyId: c.id, name: '', designation: '', phone: '', email: '', department: '' }, isNew: true })} />
+        )}
         {tab === 'contacts' && (
-          <ContactsView contacts={contacts} companies={companies} today={today} reload={reloadContacts} reloadCompanies={reloadCompanies} say={say} run={run}
+          <ContactsView contacts={contacts} companies={companies} today={today} onEdit={(c, isNew) => setCtEdit({ c, isNew })}
             onEmail={c => setEmailing({
               to: c.email,
               ctx: { name: c.name, company: companies.find(x => x.id === c.companyId)?.name ?? '', designation: c.designation, date: todayIso(), stage: '' },
             })} />
         )}
+        {tab === 'map' && (
+          <Suspense fallback={<div className="panel empty big">Loading the map…</div>}>
+            <MapView companies={companies} onAddToPlan={addToPlan} onEditCompany={c => setCoEdit({ c, isNew: false })} />
+          </Suspense>
+        )}
+        {tab === 'deals' && <DealsView companies={companies} run={run} say={say} />}
+        {tab === 'search' && (
+          <SearchView companies={companies} contacts={contacts} visits={allRows ?? []} run={run}
+            onCompany={setTimeline} onContact={c => setCtEdit({ c, isNew: false })} />
+        )}
         {tab === 'templates' && <TemplatesView templates={templates} reload={reloadTemplates} run={run} />}
         {tab === 'assistant' && (
-          <AssistantView todos={todos} loaded={allRows !== null} say={say} onRefresh={() => { reloadCompanies(); reloadContacts(); reloadVisits() }} />
+          <AssistantView todos={todos} loaded={allRows !== null} say={say} onRefresh={() => { reloadCompanies(); reloadContacts(); reloadVisits() }}
+            rows={allRows ?? []} companies={companies} today={today} run={run} onOpenCompany={setTimeline}
+            onDone={id => run(async () => { await api.setNextDone(id, true); setAllRows(await api.allVisits()); say('Marked done') })} />
         )}
       </main>
 
@@ -308,6 +357,38 @@ export default function App() {
       {emailing && (
         <EmailModal to={emailing.to} ctx={emailing.ctx} templates={templates} onClose={() => setEmailing(null)}
           goTemplates={() => { setEmailing(null); setTab('templates') }} say={say} />
+      )}
+      {coEdit && (
+        <Modal title={coEdit.isNew ? 'Add company' : 'Edit company'} onClose={() => setCoEdit(null)}>
+          <CompanyForm key={coEdit.c.id || 'new'} initial={coEdit.c} companies={companies}
+            contacts={coEdit.isNew ? [] : contacts.filter(x => x.companyId === coEdit.c.id)} onCancel={() => setCoEdit(null)}
+            onTimeline={coEdit.isNew ? undefined : () => { setTimeline(coEdit.c); setCoEdit(null) }}
+            onOpenOther={c => setCoEdit({ c, isNew: false })}
+            onDelete={coEdit.isNew ? undefined : () => {
+              if (!confirm(`Delete ${coEdit.c.name}? Its past visits stay in the sheets.`)) return
+              run(async () => { await api.deleteCompany(coEdit.c.id); setCoEdit(null); setCompanies(await api.companies()) })
+            }}
+            onSave={c => run(async () => { await api.saveCompany(c, coEdit.isNew); setCoEdit(null); setCompanies(await api.companies()); say(`${c.name.trim()} saved`) })} />
+        </Modal>
+      )}
+      {ctEdit && (
+        <Modal title={ctEdit.isNew ? 'Add contact' : 'Edit contact'} onClose={() => setCtEdit(null)}>
+          <ContactForm key={ctEdit.c.id || 'new'} initial={ctEdit.c} companies={companies} contacts={contacts} onCancel={() => setCtEdit(null)}
+            onOpenContact={c => setCtEdit({ c, isNew: false })}
+            onDelete={ctEdit.isNew ? undefined : () => {
+              if (!confirm(`Delete ${ctEdit.c.name}?`)) return
+              run(async () => { await api.deleteContact(ctEdit.c.id); setCtEdit(null); reloadContacts() })
+            }}
+            onSave={(c, newCo, website) => run(async () => {
+              const msg = await saveContactAndCompany(c, ctEdit.isNew, newCo, companies, website)
+              setCtEdit(null); reloadContacts(); if (newCo) reloadCompanies(); say(msg)
+            })} />
+        </Modal>
+      )}
+      {timeline && (
+        <TimelineModal company={companies.find(c => c.id === timeline.id) ?? timeline} contacts={contacts} companies={companies}
+          ownerName={ownerName} run={run} say={say} onClose={() => setTimeline(null)}
+          onEdit={() => { setCoEdit({ c: companies.find(c => c.id === timeline.id) ?? timeline, isNew: false }); setTimeline(null) }} />
       )}
       {toast && <div className="toast">{toast}</div>}
     </div>
@@ -379,6 +460,8 @@ function PlanView(p: {
         )}
         <input className="input search" placeholder="Search companies" value={q} onChange={e => setQ(e.target.value)} />
         {q.trim() && !exact && <button className="link" onClick={() => { p.onAddCompany(q.trim()); setQ('') }}>+ Add new company “{q.trim()}”</button>}
+        {q.trim() && !exact && <SimilarHint name={q} companies={p.companies}
+          onPick={c => { if (!p.plan.some(v => v.companyId === c.id)) p.toggle(c); setQ('') }} />}
         <div className="pick-list">
           {filtered.map(c => {
             const idx = p.plan.findIndex(v => v.companyId === c.id)
@@ -447,7 +530,7 @@ function PlanView(p: {
 function ReportView(p: {
   rows: Visit[]; setRows: (f: (v: Visit[]) => Visit[]) => void; contactsFor: (id: string | null) => Contact[]
   accountNo: (id: string | null) => string; goPlan: () => void; onReview: () => void; onEmail: (v: Visit) => void
-  onSaveNow: () => void; saving: boolean
+  onSaveNow: () => void; saving: boolean; run: Run; say: Say; ownerName: string
 }) {
   const update = (i: number, v: Visit) => p.setRows(() => p.rows.map((x, j) => (j === i ? v : x)))
   // Spoken feedback is added to what is already typed (read fresh, as the note may change while listening).
@@ -507,6 +590,19 @@ function ReportView(p: {
               <textarea className="input area" placeholder="What was discussed" value={v.feedback} onChange={e => update(i, { ...v, feedback: e.target.value })} />
               <MicButton onText={t => addSpoken(i, t)} />
             </Field>
+            {/* Raj's own follow-up: saved with the report, never in the report text, the sheets or the CRM. */}
+            <div className="grid2 next">
+              <Field label="Next action"><input className="input" placeholder="e.g. Send quote for 16 cameras" value={v.nextAction} onChange={e => update(i, { ...v, nextAction: e.target.value })} /></Field>
+              <Field label="Due"><input className="input" type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(v.nextDate) ? v.nextDate : ''} onChange={e => update(i, { ...v, nextDate: e.target.value })} /></Field>
+            </div>
+            <div className="row gap top-gap">
+              <CheckInOut v={v} run={p.run} onChange={(f, iso) => p.setRows(rows => rows.map((x, j) => (j === i ? { ...x, [f]: iso } : x)))} />
+            </div>
+            {v.status === 'Held' && (
+              <div className="top-gap"><ThankYouButton contactName={v.contactName} phone={v.contactPhone} company={v.companyName} ownerName={p.ownerName} /></div>
+            )}
+            {v.id ? <VisitPhotos visitId={v.id} companyId={v.companyId} run={p.run} say={p.say} />
+              : <p className="sub">Photos: save the plan first</p>}
           </div>
         ))}
       </div>
@@ -615,7 +711,12 @@ function HistoryView(p: {
 
 // ---------------- Assistant ----------------
 
-function AssistantView({ todos, loaded, say, onRefresh }: { todos: Todo[]; loaded: boolean; say: (s: string) => void; onRefresh: () => void }) {
+function AssistantView({ todos, loaded, say, onRefresh, rows, companies, today, onDone, onOpenCompany }: {
+  todos: Todo[]; loaded: boolean; say: (s: string) => void; onRefresh: () => void
+  rows: VisitRow[]; companies: Company[]; today: string; run: Run; onDone: (visitId: string) => void; onOpenCompany: (c: Company) => void
+}) {
+  // Raj's own promises from visits. Kept apart from the CRM to-dos: not in their count or alerts.
+  const next = useMemo(() => openNextActions(rows, today), [rows, today])
   const [perm, setPerm] = useState('Notification' in window ? Notification.permission : 'denied')
   const [sync, setSync] = useState<null | { url: string; copied: boolean }>(null)
   return (
@@ -637,6 +738,29 @@ function AssistantView({ todos, loaded, say, onRefresh }: { todos: Todo[]; loade
           <button className="btn soft" onClick={() => Notification.requestPermission().then(setPerm)}>Turn on alerts</button>
         )}
       </div>
+      {next.length > 0 && (
+        <div>
+          <h3 className="todo-head">Next actions <span className="chip">{next.length}</span></h3>
+          <div className="cards two">
+            {next.map(({ visit: v, overdue }) => {
+              const co = companies.find(c => c.id === v.companyId)
+              return (
+                <div className={'card' + (overdue ? ' late' : '')} key={v.id || v.date + v.companyName}>
+                  <div className="card-head">
+                    <div className="grow">
+                      <div className="name">{co ? <button className="link inline" onClick={() => onOpenCompany(co)}>{v.companyName}</button> : v.companyName}</div>
+                      <div>{v.nextAction}</div>
+                      <div className={overdue ? 'overdue' : 'sub'}>{v.nextDate ? `Due ${shortDate(v.nextDate)}` : 'No due date'} · from visit {dmyShort(v.date)}</div>
+                    </div>
+                    {v.id && <button className="btn soft small" onClick={() => onDone(v.id!)}>✓ Done</button>}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <h3 className="todo-head">CRM to-dos <span className="chip">{todos.length}</span></h3>
+        </div>
+      )}
       {loaded && !todos.length && <div className="empty big">All done. Nothing waiting in the CRM.</div>}
       {sync && (
         <Modal title="Sync CRM now" onClose={() => setSync(null)}>
@@ -674,23 +798,22 @@ function AssistantView({ todos, loaded, say, onRefresh }: { todos: Todo[]; loade
 
 // ---------------- Companies ----------------
 
-function download(name: string, bytes: Uint8Array) {
-  const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob); a.download = name
-  document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
-}
+const COMPETITOR_FILTER = 'Has competitor info'
 
-function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: () => void; reloadContacts: () => void; run: (f: () => Promise<void>) => Promise<void>; say: (s: string) => void }) {
+function CompaniesView(p: {
+  companies: Company[]; contacts: Contact[]; run: Run; say: Say; onProfile: (p: Profile) => void
+  onEdit: (c: Company, isNew: boolean) => void; onTimeline: (c: Company) => void; onAddContact: (c: Company) => void
+}) {
   const [q, setQ] = useState('')
-  const [edit, setEdit] = useState<null | { c: Company; isNew: boolean }>(null)
-  const [adding, setAdding] = useState<Contact | null>(null)
   const [settings, setSettings] = useState<Profile | null>(null)
   const [filter, setFilter] = useState('All')
   const people = (id: string) => p.contacts.filter(x => x.companyId === id)
-  const matches = (c: Company, f: string) => f === 'All' || (f === 'No A/C ID' ? !c.crmAccountNo.trim() : rawDataState(c, people(c.id)) === f)
-  const list = p.companies.filter(c => matches(c, filter) && (c.name + ' ' + c.crmAccountNo + ' ' + c.industry).toLowerCase().includes(q.trim().toLowerCase()))
+  const matches = (c: Company, f: string) => f === 'All' || (f === COMPETITOR_FILTER ? hasCompetitorInfo(c)
+    : f === 'No A/C ID' ? !c.crmAccountNo.trim() : rawDataState(c, people(c.id)) === f)
+  // Search also looks at the competitor notes (they never go to the sheets).
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const hay = (c: Company) => [c.name, c.crmAccountNo, c.industry, c.compCameras, c.compTelecom, c.compAccess].join(' ').toLowerCase()
+  const list = p.companies.filter(c => matches(c, filter) && words.every(w => hay(c).includes(w)))
   const stamp = dmyShort(todayIso())
 
   const exportSheet = (vertical: boolean) => p.run(async () => {
@@ -708,11 +831,11 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
           <button className="btn soft" onClick={() => exportSheet(true)}>⬇ Vertical sheet</button>
           <button className="btn soft" onClick={() => exportSheet(false)}>⬇ Visit tracker</button>
           <button className="btn soft" onClick={() => p.run(async () => setSettings(await api.profile()))}>Sheet settings</button>
-          <button className="btn primary" onClick={() => setEdit({ c: emptyCompany(), isNew: true })}>+ Add company</button>
+          <button className="btn primary" onClick={() => p.onEdit(emptyCompany(), true)}>+ Add company</button>
         </div>
       </div>
-      <input className="input search" placeholder="Search name, A/C ID or industry" value={q} onChange={e => setQ(e.target.value)} />
-      <div className="chips">{COMPANY_FILTERS.map(f =>
+      <input className="input search" placeholder="Search name, A/C ID, industry or competitor" value={q} onChange={e => setQ(e.target.value)} />
+      <div className="chips">{[...COMPANY_FILTERS, COMPETITOR_FILTER].map(f =>
         <button key={f} className={'chip' + (filter === f ? ' sel' : '')} onClick={() => setFilter(f)}>{f} · {p.companies.filter(c => matches(c, f)).length}</button>)}
       </div>
       <div className="table-wrap">
@@ -720,16 +843,21 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
           <thead><tr><th>#</th><th>Company</th><th>A/C ID</th><th>Type</th><th>Industry</th><th>Contact</th><th></th></tr></thead>
           <tbody>
             {list.map(c => (
-              <tr key={c.id} onClick={() => setEdit({ c, isNew: false })}>
+              <tr key={c.id} onClick={() => p.onEdit(c, false)}>
                 <td className="muted">{c.sr ?? ''}</td>
-                <td className="strong">{c.name}</td>
+                <td>
+                  <span className="strong">{c.name}</span>{c.lat != null && <span title="On the map"> 📍</span>}
+                  {hasCompetitorInfo(c) && <div className="sub">{competitorText(c)}</div>}
+                </td>
                 <td>{c.crmAccountNo || <span className="muted">{rawDataState(c, people(c.id))}</span>}</td>
                 <td><TypeTag type={c.customerType} /></td>
                 <td>{c.industry}</td>
                 <td>{[c.contactName, c.designation].filter(Boolean).join(' · ')}</td>
                 <td onClick={e => e.stopPropagation()}>
-                  <button className="btn soft small" title={`Add a contact at ${c.name}`}
-                    onClick={() => setAdding({ id: '', companyId: c.id, name: '', designation: '', phone: '', email: '', department: '' })}>+ Contact</button>
+                  <span className="row gap nowrap">
+                    <button className="btn soft small" title="Visits, deals, quotes and photos" onClick={() => p.onTimeline(c)}>🕑 Timeline</button>
+                    <button className="btn soft small" title={`Add a contact at ${c.name}`} onClick={() => p.onAddContact(c)}>+ Contact</button>
+                  </span>
                 </td>
               </tr>
             ))}
@@ -737,28 +865,6 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
         </table>
       </div>
 
-      {edit && (
-        <Modal title={edit.isNew ? 'Add company' : 'Edit company'} onClose={() => setEdit(null)}>
-          <CompanyForm initial={edit.c} contacts={edit.isNew ? [] : p.contacts.filter(x => x.companyId === edit.c.id)} onCancel={() => setEdit(null)}
-            onDelete={edit.isNew ? undefined : () => {
-              if (!confirm(`Delete ${edit.c.name}? Its past visits stay in the sheets.`)) return
-              p.run(async () => { await api.deleteCompany(edit.c.id); setEdit(null); p.reload() })
-            }}
-            onSave={c => p.run(async () => { await api.saveCompany(c, edit.isNew); setEdit(null); p.reload() })} />
-        </Modal>
-      )}
-      {adding && (
-        <Modal title="Add contact" onClose={() => setAdding(null)}>
-          <ContactForm initial={adding} companies={p.companies} onCancel={() => setAdding(null)}
-            onSave={(c, newCo) => p.run(async () => {
-              const msg = await saveContactAndCompany(c, true, newCo, p.companies)
-              setAdding(null)
-              p.reloadContacts()
-              if (newCo) p.reload()
-              p.say(msg)
-            })} />
-        </Modal>
-      )}
       {settings && (
         <Modal title="Sheet settings" onClose={() => setSettings(null)}>
           <p className="muted">Used in the vertical sheet's Emp ID, Owner and Quarter columns.</p>
@@ -767,7 +873,7 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
           <Field label="Quarter"><input className="input" value={settings.quarter} onChange={e => setSettings({ ...settings, quarter: e.target.value })} /></Field>
           <div className="row gap end">
             <button className="btn soft" onClick={() => setSettings(null)}>Cancel</button>
-            <button className="btn primary" onClick={() => p.run(async () => { await api.saveProfile(settings); setSettings(null); p.say('Sheet settings saved') })}>Save</button>
+            <button className="btn primary" onClick={() => p.run(async () => { await api.saveProfile(settings); p.onProfile(settings); setSettings(null); p.say('Sheet settings saved') })}>Save</button>
           </div>
         </Modal>
       )}
@@ -775,81 +881,13 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
   )
 }
 
-function CompanyForm({ initial, contacts, onSave, onCancel, onDelete }: { initial: Company; contacts: Contact[]; onSave: (c: Company) => void; onCancel: () => void; onDelete?: () => void }) {
-  const [c, setC] = useState(initial)
-  const f = (k: keyof Company, label: string) => (
-    <Field label={label}><input className="input" value={String(c[k] ?? '')} onChange={e => setC({ ...c, [k]: e.target.value })} /></Field>
-  )
-  return (
-    <>
-      {f('name', 'Company name')}
-      <Field label="Type of customer">
-        <div className="chips">{['New', 'Existing'].map(t =>
-          <button key={t} className={'chip' + (c.customerType === t ? ' sel' : '')} onClick={() => setC({ ...c, customerType: t })}>{t}</button>)}
-        </div>
-      </Field>
-      <div className="grid2">
-        {f('crmAccountNo', 'A/C ID')}{f('industry', 'Industry')}
-        {f('contactName', 'Default contact')}
-        <Field label="Designation"><OptionSelect options={CONTACT_TITLES} value={c.designation} onChange={s => setC({ ...c, designation: s })} /></Field>
-        {f('cin', 'CIN')}{f('gstin', 'GSTIN')}
-      </div>
-      {f('subIndustry', 'Sub-industry')}
-      {f('consultant', 'Consultant / project')}
-      <Field label="Ownership">
-        <div className="chips">{OWNERSHIP_TYPES.map(t =>
-          <button key={t} className={'chip' + (c.ownership === t ? ' sel' : '')} onClick={() => setC({ ...c, ownership: c.ownership === t ? '' : t })}>{t[0] + t.slice(1).toLowerCase()}</button>)}
-        </div>
-      </Field>
-      <Field label="Annual revenue (INR)"><input className="input" inputMode="numeric" value={c.annualRevenue ?? ''} onChange={e => { const d = e.target.value.replace(/\D/g, '').slice(0, 15); setC({ ...c, annualRevenue: d ? Number(d) : null }) }} /></Field>
-      <Field label="Number of employees"><input className="input" inputMode="numeric" value={c.employees ?? ''} onChange={e => { const d = e.target.value.replace(/\D/g, '').slice(0, 7); setC({ ...c, employees: d ? Number(d) : null }) }} /></Field>
-      {f('website', 'Website')}
-      <div className="grid2">
-        {f('city', 'City')}
-        <Field label="PIN code"><input className="input" inputMode="numeric" value={c.pincode} onChange={e => setC({ ...c, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })} /></Field>
-      </div>
-      {!c.crmAccountNo.trim() && (() => {
-        const missing = rawDataMissing(c, contacts)
-        return <p className="muted">{c.rawDataStatus ? `CRM Raw Data: ${c.rawDataStatus}${c.rawDataNo ? ` (${c.rawDataNo})` : ''}`
-          : missing.length ? `For CRM Raw Data, still needed: ${missing.join(', ')}` : 'Ready for CRM Raw Data'}</p>
-      })()}
-      <div className="row gap end">
-        {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}
-        <span className="grow" />
-        <button className="btn soft" onClick={onCancel}>Cancel</button>
-        <button className="btn primary" disabled={!c.name.trim()} onClick={() => onSave(c)}>Save</button>
-      </div>
-    </>
-  )
-}
-
-/**
- * Saves a contact, adding its company first when it was typed in as new (or reusing one with that name).
- * Returns the line to show: Raw Data goes on the list when the company has no A/C ID.
- */
-async function saveContactAndCompany(c: Contact, isNew: boolean, newCompany: string, companies: Company[]): Promise<string> {
-  let co = c.companyId ? companies.find(x => x.id === c.companyId) : undefined
-  let added = false
-  if (newCompany.trim()) {
-    co = companyByName(companies, newCompany)
-    if (!co) { const id = await api.addCompany(newCompany); co = { ...emptyCompany(), id, name: newCompany.trim() }; added = true }
-    c = { ...c, companyId: co.id }
-  }
-  await api.saveContact(c, isNew)
-  const who = c.name.trim()
-  if (!isNew) return `${who} saved`
-  if (co && !co.crmAccountNo.trim()) return `${who} added${added ? ` with new company ${co.name}` : ''}. Raw Data is now on the list for ${co.name}.`
-  return `${who} added`
-}
-
 // ---------------- Contacts ----------------
 
 const CONTACT_FILTERS = ['All', 'Raw Data to create', 'Over 3 days']
 
-function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: string; reload: () => void; reloadCompanies: () => void; say: (m: string) => void; run: (f: () => Promise<void>) => Promise<void>; onEmail: (c: Contact) => void }) {
+function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: string; onEdit: (c: Contact, isNew: boolean) => void; onEmail: (c: Contact) => void }) {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('All')
-  const [edit, setEdit] = useState<null | { c: Contact; isNew: boolean }>(null)
   const coName = (id: string | null) => p.companies.find(c => c.id === id)?.name ?? ''
   // Contacts whose company has no A/C ID and whose Raw Data isn't filed yet, newest first.
   const queue = useMemo(() => rawDataQueue(p.companies, p.contacts, p.today), [p.companies, p.contacts, p.today])
@@ -862,7 +900,7 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: str
     <section className="panel">
       <div className="panel-head">
         <h2>Contacts <span className="muted">· {p.contacts.length}</span></h2>
-        <button className="btn primary" onClick={() => setEdit({ c: { id: '', companyId: null, name: '', designation: '', phone: '', email: '', department: '' }, isNew: true })}>+ Add contact</button>
+        <button className="btn primary" onClick={() => p.onEdit({ id: '', companyId: null, name: '', designation: '', phone: '', email: '', department: '' }, true)}>+ Add contact</button>
       </div>
       <input className="input search" placeholder="Search name, designation or company" value={q} onChange={e => setQ(e.target.value)} />
       <div className="chips">{CONTACT_FILTERS.map(f =>
@@ -870,7 +908,7 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: str
       </div>
       <div className="contact-grid">
         {list.map(c => (
-          <div className="card contact" key={c.id} onClick={() => setEdit({ c, isNew: false })}>
+          <div className="card contact" key={c.id} onClick={() => p.onEdit(c, false)}>
             <div className="card-head">
               <Initials name={c.name} />
               <div className="grow">
@@ -886,104 +924,13 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: str
             })()}
             <div className="row gap" onClick={e => e.stopPropagation()}>
               {c.phone && <a className="chip" href={`tel:${c.phone}`}>📞 {c.phone}</a>}
-              {c.phone && <a className="chip" target="_blank" rel="noopener" href={`https://wa.me/${c.phone.replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}`}>WhatsApp</a>}
+              {c.phone && <a className="chip" target="_blank" rel="noopener" href={`https://wa.me/${waNumber(c.phone)}`}>WhatsApp</a>}
               {c.email && <button className="chip" title="Email from a template" onClick={() => p.onEmail(c)}>✉ {c.email}</button>}
             </div>
           </div>
         ))}
       </div>
-      {edit && (
-        <Modal title={edit.isNew ? 'Add contact' : 'Edit contact'} onClose={() => setEdit(null)}>
-          <ContactForm initial={edit.c} companies={p.companies} onCancel={() => setEdit(null)}
-            onDelete={edit.isNew ? undefined : () => {
-              if (!confirm(`Delete ${edit.c.name}?`)) return
-              p.run(async () => { await api.deleteContact(edit.c.id); setEdit(null); p.reload() })
-            }}
-            onSave={(c, newCo) => p.run(async () => {
-              const msg = await saveContactAndCompany(c, edit.isNew, newCo, p.companies)
-              setEdit(null); p.reload(); if (newCo) p.reloadCompanies(); p.say(msg)
-            })} />
-        </Modal>
-      )}
     </section>
-  )
-}
-
-/** The browser's contact picker (Chrome on Android); undefined where the browser has none. */
-type ContactsManager = { select: (props: string[], opts: { multiple: boolean }) => Promise<{ name?: string[]; tel?: string[]; email?: string[] }[]> }
-const phoneContacts = (): ContactsManager | undefined => (navigator as unknown as { contacts?: ContactsManager }).contacts
-
-const NEW_COMPANY = '__new'
-
-/**
- * A new or edited contact. A company can be typed in when it isn't in the app yet; it is added on Save,
- * so the contact's Raw Data goes on the list like any other.
- */
-function ContactForm({ initial, companies, onSave, onCancel, onDelete }: {
-  initial: Contact; companies: Company[]; onSave: (c: Contact, newCompany: string) => void; onCancel: () => void; onDelete?: () => void
-}) {
-  const [c, setC] = useState(initial)
-  const [newCo, setNewCo] = useState<string | null>(null)
-  const [pickError, setPickError] = useState('')
-  const picker = phoneContacts()
-  const importFromPhone = async () => {
-    setPickError('')
-    try {
-      const [p] = await picker!.select(['name', 'tel', 'email'], { multiple: false })
-      if (!p) return
-      const picked: PhoneContact = { name: p.name?.[0] ?? '', phones: p.tel ?? [], emails: p.email ?? [], company: '', title: '' }
-      const { contact, newCompany } = fillFromPhone(c, picked, companies)
-      setC(contact)
-      if (newCompany && newCo === null) setNewCo(newCompany)
-    } catch (e) { setPickError(`Couldn't open your phone's contacts. ${e instanceof Error ? e.message : ''}`.trim()) }
-  }
-  const typedCo = newCo?.trim() ?? ''
-  const noCompany = newCo === null ? !c.companyId : !typedCo
-  return (
-    <>
-      {picker && initial.id === '' && (
-        <div className="row gap">
-          <button className="btn soft" onClick={importFromPhone}>📇 Import from phone</button>
-          <span className="muted">Fills the form from one contact. Check it before saving.</span>
-        </div>
-      )}
-      {pickError && <p className="error-text">{pickError}</p>}
-      <Field label="Name"><input className="input" value={c.name} onChange={e => setC({ ...c, name: e.target.value })} /></Field>
-      <Field label="Company">
-        <select className="input" value={newCo !== null ? NEW_COMPANY : c.companyId ?? ''}
-          onChange={e => {
-            if (e.target.value === NEW_COMPANY) { setNewCo(''); return }
-            setNewCo(null); setC({ ...c, companyId: e.target.value || null })
-          }}>
-          <option value="">— Choose company —</option>
-          <option value={NEW_COMPANY}>+ New company (not in my list)</option>
-          {[...companies].sort((a, b) => a.name.localeCompare(b.name)).map(co => <option key={co.id} value={co.id}>{co.name}</option>)}
-        </select>
-      </Field>
-      {newCo !== null && (
-        <Field label="New company name">
-          <input className="input" autoFocus value={newCo} onChange={e => setNewCo(e.target.value)} placeholder="As in the CRM, e.g. ACME PRIVATE LIMITED" />
-        </Field>
-      )}
-      {newCo !== null && typedCo && companyByName(companies, typedCo) && <p className="muted">{typedCo} is already in your list, so the contact goes there.</p>}
-      {noCompany && <p className="muted">Pick or add a company so Raw Data can be created for this contact.</p>}
-      <div className="grid2">
-        <Field label="Department"><OptionSelect options={CONTACT_DEPARTMENTS} value={c.department} onChange={s => setC({ ...c, department: s })} /></Field>
-        <Field label="Designation"><OptionSelect options={CONTACT_TITLES} value={c.designation} onChange={s => setC({ ...c, designation: s })} /></Field>
-      </div>
-      <div className="grid2">
-        <Field label="Phone"><input className="input" type="tel" value={c.phone} onChange={e => setC({ ...c, phone: e.target.value })} /></Field>
-        <Field label="Company email"><input className="input" type="email" value={c.email} onChange={e => setC({ ...c, email: e.target.value.trim() })} /></Field>
-      </div>
-      {emailProblem(c.email) && <p className="error-text">{emailProblem(c.email)}</p>}
-      <div className="row gap end">
-        {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}
-        <span className="grow" />
-        <button className="btn soft" onClick={onCancel}>Cancel</button>
-        <button className="btn primary" disabled={!c.name.trim() || !!emailProblem(c.email) || (initial.id === '' && noCompany)}
-          onClick={() => onSave(newCo !== null ? { ...c, companyId: null } : c, typedCo)}>Save</button>
-      </div>
-    </>
   )
 }
 
@@ -1078,73 +1025,5 @@ function EmailModal({ to: to0, ctx, templates, onClose, goTemplates, say }: {
         </>
       )}
     </Modal>
-  )
-}
-
-// ---------------- Small pieces ----------------
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="field"><span className="label">{label}</span>{children}</label>
-}
-
-function ContactChips({ people, v, onPick }: { people: Contact[]; v: Visit; onPick: (c: Contact) => void }) {
-  if (!people.length) return null
-  return (
-    <div className="chips">
-      {people.map(c => (
-        <button key={c.id} className={'chip' + (c.name.toLowerCase() === v.contactName.toLowerCase() ? ' soft-sel' : '')} onClick={() => onPick(c)}>
-          👤 {contactLabel(c)}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-/** Only the CRM "Activity Types" options; an older free-text value is kept until changed. */
-function StageSelect({ value, onChange }: { value: string; onChange: (s: string) => void }) {
-  const known = VISIT_STAGES.some(s => s.toLowerCase() === value.toLowerCase())
-  return (
-    <select className="input" value={value} onChange={e => onChange(e.target.value)}>
-      <option value="">Choose…</option>
-      {!known && value && <option value={value}>{value} (old)</option>}
-      {VISIT_STAGES.map(s => <option key={s} value={s}>{s}</option>)}
-    </select>
-  )
-}
-
-/** A Vtiger picklist (Title, Department). A saved value that isn't on the list is kept until changed. */
-function OptionSelect({ options, value, onChange }: { options: string[]; value: string; onChange: (s: string) => void }) {
-  const match = matchOption(options, value)
-  return (
-    <select className="input" value={match ?? value} onChange={e => onChange(e.target.value)}>
-      <option value="">Choose…</option>
-      {!match && value.trim() && <option value={value}>{value} (old)</option>}
-      {options.map(s => <option key={s} value={s}>{s}</option>)}
-    </select>
-  )
-}
-
-function Initials({ name }: { name: string }) {
-  const letters = name.split(/[ .-]/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('')
-  return <span className="initials">{letters}</span>
-}
-
-function TypeTag({ type }: { type: string }) {
-  return <span className={'tag ' + (type === 'New' ? 'new' : 'old')}>{type}</span>
-}
-
-function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
-  }, [onClose])
-  return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className={'modal' + (wide ? ' wide' : '')} onMouseDown={e => e.stopPropagation()}>
-        <div className="modal-head"><h2>{title}</h2><button className="icon" onClick={onClose}>✕</button></div>
-        {children}
-      </div>
-    </div>
   )
 }
