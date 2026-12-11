@@ -1,6 +1,6 @@
 import {
-  companyFromJson, contactChange, contactFromJson, visitFromJson, visitToJson,
-  type Company, type Contact, type Profile, type Visit, type VisitRow,
+  companyFromJson, contactChange, contactFromJson, dealFromJson, dealToJson, photoFromJson, quoteFromJson, quoteToJson, visitFromJson, visitToJson,
+  type Company, type Contact, type Opportunity, type Photo, type Profile, type Quote, type Visit, type VisitRow,
 } from './model.ts'
 import type { EmailTemplate } from './email.ts'
 
@@ -128,6 +128,9 @@ export async function saveCompany(c: Company, isNew: boolean) {
     sub_industry: c.subIndustry.trim(), cin: c.cin.trim().toUpperCase(), gstin: c.gstin.trim().toUpperCase(),
     website: c.website.trim(), ownership: c.ownership, city: c.city.trim().toUpperCase(), pincode: c.pincode.trim(), employees: c.employees,
     annual_revenue: c.annualRevenue,
+    // Map location and competitor notes: Raj's own, never used by the CRM run, Raw Data or the sheets.
+    lat: c.lat ?? null, lng: c.lng ?? null,
+    comp_cameras: (c.compCameras ?? '').trim(), comp_telecom: (c.compTelecom ?? '').trim(), comp_access: (c.compAccess ?? '').trim(),
   }
   if (isNew) await req('POST', '/rest/v1/companies', o)
   else await req('PATCH', `/rest/v1/companies?id=eq.${c.id}`, o)
@@ -137,6 +140,11 @@ export async function saveCompany(c: Company, isNew: boolean) {
 export async function addCompany(name: string): Promise<string> {
   const rows = await req('POST', '/rest/v1/companies', { name: name.trim(), customer_type: 'New' }, { Prefer: 'return=representation' })
   return rows[0].id
+}
+
+/** Sets the website on a company just added (from a scanned business card). */
+export async function setCompanyWebsite(id: string, website: string) {
+  await req('PATCH', `/rest/v1/companies?id=eq.${id}`, { website: website.trim() })
 }
 
 export async function deleteCompany(id: string) { await req('DELETE', `/rest/v1/companies?id=eq.${id}`) }
@@ -152,7 +160,7 @@ const PAGE = 1000
 export async function allVisits(): Promise<VisitRow[]> {
   const arr: any[] = []
   for (let from = 0; ; from += PAGE) {
-    const page = await req('GET', `/rest/v1/visits?select=plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department,crm_event_id&order=plan_date.asc,seq.asc,id.asc&limit=${PAGE}&offset=${from}`)
+    const page = await req('GET', `/rest/v1/visits?select=id,plan_date,company_id,company_name,visit_stage,contact_name,designation,status,feedback,contact_phone,department,crm_event_id,next_action,next_date,next_done,checkin_at,checkout_at&order=plan_date.asc,seq.asc,id.asc&limit=${PAGE}&offset=${from}`)
     arr.push(...page)
     if (page.length < PAGE) break
   }
@@ -160,6 +168,8 @@ export async function allVisits(): Promise<VisitRow[]> {
     date: o.plan_date, companyId: o.company_id ?? null, companyName: o.company_name ?? '', stage: o.visit_stage ?? '',
     contact: o.contact_name ?? '', designation: o.designation ?? '', status: o.status ?? '', feedback: o.feedback ?? '',
     phone: o.contact_phone ?? '', department: o.department ?? '', crmEventId: o.crm_event_id ?? '',
+    id: o.id ?? '', nextAction: o.next_action ?? '', nextDate: o.next_date ?? '', nextDone: o.next_done === true,
+    checkinAt: o.checkin_at ?? null, checkoutAt: o.checkout_at ?? null,
   }))
 }
 
@@ -240,3 +250,104 @@ export async function saveTemplate(t: EmailTemplate, isNew: boolean) {
 }
 
 export async function deleteTemplate(id: string) { await req('DELETE', `/rest/v1/email_templates?id=eq.${id}`) }
+
+// ---------------- Visit extras: check-in times, next actions, the account timeline ----------------
+
+/** Saves the check-in or check-out time of one visit (null clears it). Not part of the plan save. */
+export async function setCheck(visitId: string, field: 'checkin_at' | 'checkout_at', iso: string | null) {
+  await req('PATCH', `/rest/v1/visits?id=eq.${visitId}`, { [field]: iso })
+}
+
+/** Marks a visit's next action as done (or open again). */
+export async function setNextDone(visitId: string, done: boolean) {
+  await req('PATCH', `/rest/v1/visits?id=eq.${visitId}`, { next_done: done })
+}
+
+/** Every visit to one company, newest first, with its day. */
+export async function companyVisits(companyId: string): Promise<{ date: string; visit: Visit }[]> {
+  return (await req('GET', `/rest/v1/visits?company_id=eq.${companyId}&order=plan_date.desc,seq.asc&select=*`))
+    .map((o: any) => ({ date: o.plan_date as string, visit: visitFromJson(o) }))
+}
+
+// ---------------- Deals and quotes ----------------
+
+export async function deals(companyId?: string): Promise<Opportunity[]> {
+  const where = companyId ? `&company_id=eq.${companyId}` : ''
+  return (await req('GET', `/rest/v1/opportunities?select=*${where}&order=created_at.desc`)).map(dealFromJson)
+}
+
+export async function saveDeal(d: Opportunity) {
+  const o = { ...dealToJson(d), updated_at: new Date().toISOString() }
+  if (!d.id) await req('POST', '/rest/v1/opportunities', o)
+  else await req('PATCH', `/rest/v1/opportunities?id=eq.${d.id}`, o)
+}
+
+export async function deleteDeal(id: string) { await req('DELETE', `/rest/v1/opportunities?id=eq.${id}`) }
+
+export async function quotes(companyId?: string): Promise<Quote[]> {
+  const where = companyId ? `&company_id=eq.${companyId}` : ''
+  return (await req('GET', `/rest/v1/quotes?select=*${where}&order=quote_date.desc,created_at.desc`)).map(quoteFromJson)
+}
+
+/** A quote typed in the app is 'manual' (the database default); edits never change where it came from. */
+export async function saveQuote(q: Quote) {
+  if (!q.id) await req('POST', '/rest/v1/quotes', { ...quoteToJson(q), source: 'manual', needs_review: false })
+  else await req('PATCH', `/rest/v1/quotes?id=eq.${q.id}`, quoteToJson(q))
+}
+
+export async function deleteQuote(id: string) { await req('DELETE', `/rest/v1/quotes?id=eq.${id}`) }
+
+// ---------------- Site photos (private Storage bucket "visit-photos") ----------------
+
+const BUCKET = 'visit-photos'
+
+/** The signed-in user's id: the "sub" of the access token. Photos go in a folder named after it. */
+async function userId(): Promise<string> {
+  const t = await token()
+  const part = t.split('.')[1] ?? ''
+  try {
+    const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=')))
+    if (json.sub) return json.sub as string
+  } catch { /* ask the server below */ }
+  return (await req('GET', '/auth/v1/user')).id as string
+}
+
+/** A Storage request with a file body (no JSON), retried once with a fresh token on 401. */
+async function storageUpload(path: string, body: Blob) {
+  const send = async (t: string) => fetch(`${BASE}/storage/v1/object/${path}`, {
+    method: 'POST',
+    headers: { apikey: KEY, Authorization: `Bearer ${t}`, 'Content-Type': 'image/jpeg', 'x-upsert': 'false' },
+    body,
+  })
+  let res = await send(await token())
+  if (res.status === 401) res = await send(await refresh())
+  if (!res.ok) {
+    let msg = ''
+    try { const o = JSON.parse(await res.text()); msg = o.message || o.error || '' } catch { /* not json */ }
+    throw new ApiError(msg || `Photo upload failed (${res.status})`)
+  }
+}
+
+/** Photos of one visit, or of every visit to one company. */
+export async function visitPhotos(by: { visitId: string } | { companyId: string }): Promise<Photo[]> {
+  const where = 'visitId' in by ? `visit_id=eq.${by.visitId}` : `company_id=eq.${by.companyId}`
+  return (await req('GET', `/rest/v1/visit_photos?select=*&${where}&order=created_at.asc`)).map(photoFromJson)
+}
+
+/** Uploads an already compressed JPEG (never the original file) and records it on the visit. */
+export async function addVisitPhoto(visitId: string, companyId: string | null, jpeg: Blob): Promise<void> {
+  const path = `${await userId()}/${visitId}/${crypto.randomUUID()}.jpg`
+  await storageUpload(`${BUCKET}/${path}`, jpeg)
+  await req('POST', '/rest/v1/visit_photos', { visit_id: visitId, company_id: companyId, path })
+}
+
+/** A link to view a photo for an hour. */
+export async function photoUrl(path: string): Promise<string> {
+  const o = await req('POST', `/storage/v1/object/sign/${BUCKET}/${path}`, { expiresIn: 3600 })
+  return `${BASE}/storage/v1${o.signedURL}`
+}
+
+export async function deletePhoto(p: Photo) {
+  await req('DELETE', `/storage/v1/object/${BUCKET}/${p.path}`)
+  await req('DELETE', `/rest/v1/visit_photos?id=eq.${p.id}`)
+}
