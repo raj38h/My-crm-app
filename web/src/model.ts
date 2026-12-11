@@ -297,3 +297,42 @@ export function contactChange(v: Visit, people: Contact[]): { id: string; fields
   for (const k of Object.keys(fields)) if (fields[k] === cur[k]) delete fields[k]
   return Object.keys(fields).length && p.id ? { id: p.id, fields } : null
 }
+
+/** Contacts with no company: Raw Data can't be filed for them until a company is picked. */
+export const contactsWithoutCompany = (contacts: Contact[], companies: Company[]) =>
+  contacts.filter(p => !p.companyId || !companies.some(c => c.id === p.companyId))
+
+/** The company in the app with this name (any case, extra spaces ignored), if there is one. */
+export const companyByName = (companies: Company[], name: string): Company | undefined => {
+  const n = name.trim().replace(/\s+/g, ' ').toLowerCase()
+  return n ? companies.find(c => c.name.trim().replace(/\s+/g, ' ').toLowerCase() === n) : undefined
+}
+
+/** One contact picked from the phone: what the phone gave for it. */
+export interface PhoneContact { name: string; phones: string[]; emails: string[]; company: string; title: string }
+
+/** A phone number as the app keeps it: digits, with a leading + kept. */
+export const cleanPhone = (s: string) => s.trim().replace(/(?!^\+)[^\d]/g, '')
+
+/**
+ * Fills a contact form from a phone contact. Empty fields only, so nothing typed is lost.
+ * A personal email (gmail etc.) is left out, since Raw Data needs the company email.
+ * The phone's company is matched to one in the app; otherwise it is offered as a new company.
+ */
+export function fillFromPhone(c: Contact, p: PhoneContact, companies: Company[]): { contact: Contact; newCompany: string } {
+  const out = { ...c }
+  if (!out.name.trim() && p.name.trim()) out.name = p.name.trim()
+  const phone = p.phones.map(cleanPhone).find(Boolean)
+  if (!out.phone.trim() && phone) out.phone = phone
+  const email = p.emails.map(e => e.trim()).find(e => e && !emailProblem(e))
+  if (!out.email.trim() && email) out.email = email
+  const title = matchOption(CONTACT_TITLES, p.title)
+  if (!out.designation.trim() && title) out.designation = title
+  let newCompany = ''
+  if (!out.companyId && p.company.trim()) {
+    const co = companyByName(companies, p.company)
+    if (co) out.companyId = co.id
+    else newCompany = p.company.trim()
+  }
+  return { contact: out, newCompany }
+}

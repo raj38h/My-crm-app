@@ -126,6 +126,13 @@ class SupabaseApi(context: Context) {
         request("DELETE", "/rest/v1/email_templates?id=eq.$id")
     }
 
+    /** Adds a company by name (customer type New) and returns its id. */
+    suspend fun addCompany(name: String): String {
+        val o = JSONObject().put("name", name.trim()).put("customer_type", "New")
+        val res = request("POST", "/rest/v1/companies", o.toString(), extraHeaders = mapOf("Prefer" to "return=representation"))
+        return JSONArray(res).getJSONObject(0).getString("id")
+    }
+
     suspend fun saveCompany(c: Company, isNew: Boolean) {
         val o = JSONObject()
             .put("name", c.name.trim())

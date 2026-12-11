@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from './api.ts'
 import {
-  CONTACT_DEPARTMENTS, CONTACT_TITLES, matchOption, NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, daysText, emailProblem, rawDataMissing, rawDataQueue, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
+  CONTACT_DEPARTMENTS, CONTACT_TITLES, companyByName, contactsWithoutCompany, fillFromPhone, matchOption, type PhoneContact, NOT_HELD, OWNERSHIP_TYPES, VISIT_STAGES, VISIT_STATUSES, contactLabel, daysText, emailProblem, rawDataMissing, rawDataQueue, rawDataState, COMPANY_FILTERS, crmStatus, dmyShort, emptyCompany, todayIso, visitFromCompany,
   type Company, type Contact, type Profile, type Visit, type VisitRow,
 } from './model.ts'
 import { planText, reportText } from './report.ts'
@@ -274,7 +274,7 @@ export default function App() {
         )}
         {tab === 'companies' && <CompaniesView companies={companies} contacts={contacts} reload={reloadCompanies} reloadContacts={reloadContacts} run={run} say={say} />}
         {tab === 'contacts' && (
-          <ContactsView contacts={contacts} companies={companies} today={today} reload={reloadContacts} run={run}
+          <ContactsView contacts={contacts} companies={companies} today={today} reload={reloadContacts} reloadCompanies={reloadCompanies} say={say} run={run}
             onEmail={c => setEmailing({
               to: c.email,
               ctx: { name: c.name, company: companies.find(x => x.id === c.companyId)?.name ?? '', designation: c.designation, date: todayIso(), stage: '' },
@@ -750,12 +750,12 @@ function CompaniesView(p: { companies: Company[]; contacts: Contact[]; reload: (
       {adding && (
         <Modal title="Add contact" onClose={() => setAdding(null)}>
           <ContactForm initial={adding} companies={p.companies} onCancel={() => setAdding(null)}
-            onSave={c => p.run(async () => {
-              await api.saveContact(c, true)
+            onSave={(c, newCo) => p.run(async () => {
+              const msg = await saveContactAndCompany(c, true, newCo, p.companies)
               setAdding(null)
               p.reloadContacts()
-              const co = p.companies.find(x => x.id === c.companyId)
-              p.say(co && !co.crmAccountNo.trim() ? `${c.name.trim()} added. Raw Data is now on the list for ${co.name}.` : `${c.name.trim()} added`)
+              if (newCo) p.reload()
+              p.say(msg)
             })} />
         </Modal>
       )}
@@ -823,11 +823,30 @@ function CompanyForm({ initial, contacts, onSave, onCancel, onDelete }: { initia
   )
 }
 
+/**
+ * Saves a contact, adding its company first when it was typed in as new (or reusing one with that name).
+ * Returns the line to show: Raw Data goes on the list when the company has no A/C ID.
+ */
+async function saveContactAndCompany(c: Contact, isNew: boolean, newCompany: string, companies: Company[]): Promise<string> {
+  let co = c.companyId ? companies.find(x => x.id === c.companyId) : undefined
+  let added = false
+  if (newCompany.trim()) {
+    co = companyByName(companies, newCompany)
+    if (!co) { const id = await api.addCompany(newCompany); co = { ...emptyCompany(), id, name: newCompany.trim() }; added = true }
+    c = { ...c, companyId: co.id }
+  }
+  await api.saveContact(c, isNew)
+  const who = c.name.trim()
+  if (!isNew) return `${who} saved`
+  if (co && !co.crmAccountNo.trim()) return `${who} added${added ? ` with new company ${co.name}` : ''}. Raw Data is now on the list for ${co.name}.`
+  return `${who} added`
+}
+
 // ---------------- Contacts ----------------
 
 const CONTACT_FILTERS = ['All', 'Raw Data to create', 'Over 3 days']
 
-function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: string; reload: () => void; run: (f: () => Promise<void>) => Promise<void>; onEmail: (c: Contact) => void }) {
+function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: string; reload: () => void; reloadCompanies: () => void; say: (m: string) => void; run: (f: () => Promise<void>) => Promise<void>; onEmail: (c: Contact) => void }) {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('All')
   const [edit, setEdit] = useState<null | { c: Contact; isNew: boolean }>(null)
@@ -835,7 +854,9 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: str
   // Contacts whose company has no A/C ID and whose Raw Data isn't filed yet, newest first.
   const queue = useMemo(() => rawDataQueue(p.companies, p.contacts, p.today), [p.companies, p.contacts, p.today])
   const waiting = new Map(queue.map(x => [x.contact.id, x]))
-  const inFilter = (f: string) => f === 'All' ? p.contacts : queue.filter(x => f !== 'Over 3 days' || x.late).map(x => x.contact)
+  const noCompany = useMemo(() => contactsWithoutCompany(p.contacts, p.companies), [p.contacts, p.companies])
+  const inFilter = (f: string) => f === 'All' ? p.contacts
+    : [...queue.filter(x => f !== 'Over 3 days' || x.late).map(x => x.contact), ...(f === 'Raw Data to create' ? noCompany : [])]
   const list = inFilter(filter).filter(c => (c.name + ' ' + c.designation + ' ' + c.department + ' ' + coName(c.companyId)).toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <section className="panel">
@@ -858,6 +879,7 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: str
               </div>
             </div>
             <div className="sub strong">{coName(c.companyId) || 'No company'}</div>
+            {!coName(c.companyId) && <div><span className="tag late">Pick a company for Raw Data</span></div>}
             {waiting.has(c.id) && (() => {
               const w = waiting.get(c.id)!
               return <div><span className={'tag ' + (w.late ? 'late' : 'new')}>Raw Data to create{w.days !== null ? ` · ${daysText(w.days)}` : ''}</span></div>
@@ -877,26 +899,74 @@ function ContactsView(p: { contacts: Contact[]; companies: Company[]; today: str
               if (!confirm(`Delete ${edit.c.name}?`)) return
               p.run(async () => { await api.deleteContact(edit.c.id); setEdit(null); p.reload() })
             }}
-            onSave={c => p.run(async () => { await api.saveContact(c, edit.isNew); setEdit(null); p.reload() })} />
+            onSave={(c, newCo) => p.run(async () => {
+              const msg = await saveContactAndCompany(c, edit.isNew, newCo, p.companies)
+              setEdit(null); p.reload(); if (newCo) p.reloadCompanies(); p.say(msg)
+            })} />
         </Modal>
       )}
     </section>
   )
 }
 
+/** The browser's contact picker (Chrome on Android); undefined where the browser has none. */
+type ContactsManager = { select: (props: string[], opts: { multiple: boolean }) => Promise<{ name?: string[]; tel?: string[]; email?: string[] }[]> }
+const phoneContacts = (): ContactsManager | undefined => (navigator as unknown as { contacts?: ContactsManager }).contacts
+
+const NEW_COMPANY = '__new'
+
+/**
+ * A new or edited contact. A company can be typed in when it isn't in the app yet; it is added on Save,
+ * so the contact's Raw Data goes on the list like any other.
+ */
 function ContactForm({ initial, companies, onSave, onCancel, onDelete }: {
-  initial: Contact; companies: Company[]; onSave: (c: Contact) => void; onCancel: () => void; onDelete?: () => void
+  initial: Contact; companies: Company[]; onSave: (c: Contact, newCompany: string) => void; onCancel: () => void; onDelete?: () => void
 }) {
   const [c, setC] = useState(initial)
+  const [newCo, setNewCo] = useState<string | null>(null)
+  const [pickError, setPickError] = useState('')
+  const picker = phoneContacts()
+  const importFromPhone = async () => {
+    setPickError('')
+    try {
+      const [p] = await picker!.select(['name', 'tel', 'email'], { multiple: false })
+      if (!p) return
+      const picked: PhoneContact = { name: p.name?.[0] ?? '', phones: p.tel ?? [], emails: p.email ?? [], company: '', title: '' }
+      const { contact, newCompany } = fillFromPhone(c, picked, companies)
+      setC(contact)
+      if (newCompany && newCo === null) setNewCo(newCompany)
+    } catch (e) { setPickError(`Couldn't open your phone's contacts. ${e instanceof Error ? e.message : ''}`.trim()) }
+  }
+  const typedCo = newCo?.trim() ?? ''
+  const noCompany = newCo === null ? !c.companyId : !typedCo
   return (
     <>
+      {picker && initial.id === '' && (
+        <div className="row gap">
+          <button className="btn soft" onClick={importFromPhone}>📇 Import from phone</button>
+          <span className="muted">Fills the form from one contact. Check it before saving.</span>
+        </div>
+      )}
+      {pickError && <p className="error-text">{pickError}</p>}
       <Field label="Name"><input className="input" value={c.name} onChange={e => setC({ ...c, name: e.target.value })} /></Field>
       <Field label="Company">
-        <select className="input" value={c.companyId ?? ''} onChange={e => setC({ ...c, companyId: e.target.value || null })}>
-          <option value="">— No company —</option>
+        <select className="input" value={newCo !== null ? NEW_COMPANY : c.companyId ?? ''}
+          onChange={e => {
+            if (e.target.value === NEW_COMPANY) { setNewCo(''); return }
+            setNewCo(null); setC({ ...c, companyId: e.target.value || null })
+          }}>
+          <option value="">— Choose company —</option>
+          <option value={NEW_COMPANY}>+ New company (not in my list)</option>
           {[...companies].sort((a, b) => a.name.localeCompare(b.name)).map(co => <option key={co.id} value={co.id}>{co.name}</option>)}
         </select>
       </Field>
+      {newCo !== null && (
+        <Field label="New company name">
+          <input className="input" autoFocus value={newCo} onChange={e => setNewCo(e.target.value)} placeholder="As in the CRM, e.g. ACME PRIVATE LIMITED" />
+        </Field>
+      )}
+      {newCo !== null && typedCo && companyByName(companies, typedCo) && <p className="muted">{typedCo} is already in your list, so the contact goes there.</p>}
+      {noCompany && <p className="muted">Pick or add a company so Raw Data can be created for this contact.</p>}
       <div className="grid2">
         <Field label="Department"><OptionSelect options={CONTACT_DEPARTMENTS} value={c.department} onChange={s => setC({ ...c, department: s })} /></Field>
         <Field label="Designation"><OptionSelect options={CONTACT_TITLES} value={c.designation} onChange={s => setC({ ...c, designation: s })} /></Field>
@@ -910,7 +980,8 @@ function ContactForm({ initial, companies, onSave, onCancel, onDelete }: {
         {onDelete && <button className="btn danger" onClick={onDelete}>Delete</button>}
         <span className="grow" />
         <button className="btn soft" onClick={onCancel}>Cancel</button>
-        <button className="btn primary" disabled={!c.name.trim() || !!emailProblem(c.email)} onClick={() => onSave(c)}>Save</button>
+        <button className="btn primary" disabled={!c.name.trim() || !!emailProblem(c.email) || (initial.id === '' && noCompany)}
+          onClick={() => onSave(newCo !== null ? { ...c, companyId: null } : c, typedCo)}>Save</button>
       </div>
     </>
   )

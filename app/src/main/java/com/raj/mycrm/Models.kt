@@ -324,3 +324,54 @@ fun rawDataQueue(companies: List<Company>, contacts: List<Contact>, today: Local
         RawDataWait(p, c, daysSince(p.createdAt, today), rawDataMissingFor(c, p))
     }.sortedWith(compareByDescending<RawDataWait> { it.contact.createdAt?.toString() ?: "" }.thenBy { it.company.name })
 }
+
+/** Contacts with no company: Raw Data can't be filed for them until a company is picked. */
+fun contactsWithoutCompany(contacts: List<Contact>, companies: List<Company>): List<Contact> =
+    contacts.filter { p -> p.companyId == null || companies.none { it.id == p.companyId } }
+
+private fun normName(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
+
+/** The company in the app with this name (any case, extra spaces ignored), if there is one. */
+fun companyByName(companies: List<Company>, name: String): Company? {
+    val n = normName(name)
+    return if (n.isEmpty()) null else companies.firstOrNull { normName(it.name) == n }
+}
+
+/** One contact picked from the phone: what the phone gave for it. */
+data class PhoneContact(
+    val name: String,
+    val phones: List<String> = emptyList(),
+    val emails: List<String> = emptyList(),
+    val company: String = "",
+    val title: String = "",
+)
+
+/** A phone number as the app keeps it: digits, with a leading + kept. */
+fun cleanPhone(s: String): String {
+    val t = s.trim()
+    val digits = t.filter { it.isDigit() }
+    return if (t.startsWith("+") && digits.isNotEmpty()) "+$digits" else digits
+}
+
+/**
+ * Fills a contact form from a phone contact. Empty fields only, so nothing typed is lost.
+ * A personal email (gmail etc.) is left out, since Raw Data needs the company email.
+ * The phone's company is matched to one in the app; otherwise it is offered as a new company.
+ */
+fun fillFromPhone(c: Contact, p: PhoneContact, companies: List<Company>): Pair<Contact, String> {
+    var out = c
+    if (out.name.isBlank() && p.name.isNotBlank()) out = out.copy(name = p.name.trim())
+    val phone = p.phones.map(::cleanPhone).firstOrNull { it.isNotEmpty() }
+    if (out.phone.isBlank() && phone != null) out = out.copy(phone = phone)
+    val email = p.emails.map { it.trim() }.firstOrNull { it.isNotEmpty() && emailProblem(it) == null }
+    if (out.email.isBlank() && email != null) out = out.copy(email = email)
+    val title = matchOption(CONTACT_TITLES, p.title)
+    if (out.designation.isBlank() && title != null) out = out.copy(designation = title)
+    var newCompany = ""
+    if (out.companyId == null && p.company.isNotBlank()) {
+        val co = companyByName(companies, p.company)
+        if (co != null) out = out.copy(companyId = co.id) else newCompany = p.company.trim()
+    }
+    return out to newCompany
+}
+

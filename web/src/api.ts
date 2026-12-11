@@ -133,6 +133,12 @@ export async function saveCompany(c: Company, isNew: boolean) {
   else await req('PATCH', `/rest/v1/companies?id=eq.${c.id}`, o)
 }
 
+/** Adds a company by name (customer type New) and returns its id. */
+export async function addCompany(name: string): Promise<string> {
+  const rows = await req('POST', '/rest/v1/companies', { name: name.trim(), customer_type: 'New' }, { Prefer: 'return=representation' })
+  return rows[0].id
+}
+
 export async function deleteCompany(id: string) { await req('DELETE', `/rest/v1/companies?id=eq.${id}`) }
 
 export async function lastVisit(companyId: string, before: string): Promise<Visit | null> {

@@ -1593,7 +1593,9 @@ fun ContactsScreen(state: AppState) {
     // Contacts whose company has no A/C ID and whose Raw Data isn't filed yet, newest first.
     val queue = rawDataQueue(state.companies, state.contacts, LocalDate.now())
     val waiting = queue.associateBy { it.contact.id }
-    fun inFilter(f: String) = if (f == "All") state.contacts else queue.filter { f != "Over 3 days" || it.late }.map { it.contact }
+    val noCompany = contactsWithoutCompany(state.contacts, state.companies)
+    fun inFilter(f: String) = if (f == "All") state.contacts
+        else queue.filter { f != "Over 3 days" || it.late }.map { it.contact } + (if (f == "Raw Data to create") noCompany else emptyList())
     val q = query.trim()
     val filtered = inFilter(filter).filter {
         q.isEmpty() || it.name.contains(q, true) || it.designation.contains(q, true) || it.department.contains(q, true) ||
@@ -1649,6 +1651,10 @@ fun ContactsScreen(state: AppState) {
                                 if (role.isNotBlank()) Text(role, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 val co = state.companyName(c.companyId)
                                 if (co.isNotBlank()) Text(co, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (co.isBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    StatusTag("Pick a company for Raw Data", MaterialTheme.colorScheme.error, solid = false)
+                                }
                                 waiting[c.id]?.let { w ->
                                     Spacer(Modifier.height(4.dp))
                                     StatusTag(
@@ -1703,13 +1709,40 @@ fun ContactsScreen(state: AppState) {
 @Composable
 private fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClose: () -> Unit, onDelete: () -> Unit = {}) {
     val x = LocalExtra.current
+    val context = LocalContext.current
     var c by remember(start) { mutableStateOf(start) }
     var picking by remember(start) { mutableStateOf(false) }
+    // A company typed in that isn't in the app yet; it is added on Save.
+    var newCompany by remember(start) { mutableStateOf<String?>(null) }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val uri = res.data?.data ?: return@rememberLauncherForActivityResult
+        val picked = try { PhoneContacts.read(context, uri) } catch (e: Exception) { null }
+        if (picked == null) { state.toast("Couldn't read that contact"); return@rememberLauncherForActivityResult }
+        val (filled, co) = fillFromPhone(c, picked, state.companies)
+        // While a new company is being typed, the phone's company doesn't replace it.
+        c = if (newCompany != null) filled.copy(companyId = null) else filled
+        if (newCompany == null && co.isNotBlank()) newCompany = co
+    }
+    val typedCo = newCompany?.trim().orEmpty()
+    val noCompany = if (newCompany == null) c.companyId == null else typedCo.isEmpty()
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(if (isNew) "Add contact" else "Edit contact") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (isNew) {
+                    OutlinedButton(
+                        onClick = {
+                            try { importer.launch(PhoneContacts.pickIntent()) } catch (e: ActivityNotFoundException) { state.toast("No contacts app on this phone") }
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Contacts, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Import from phone")
+                    }
+                }
                 AppField(c.name, { c = c.copy(name = it) }, "Name")
                 ChoiceField(c.department, { c = c.copy(department = it) }, "Department", CONTACT_DEPARTMENTS)
                 ChoiceField(c.designation, { c = c.copy(designation = it) }, "Designation", CONTACT_TITLES)
@@ -1721,8 +1754,16 @@ private fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClo
                 ) {
                     Icon(Icons.Filled.Business, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(state.companyName(c.companyId).ifBlank { "Choose company" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val label = if (newCompany != null) "New company" else state.companyName(c.companyId).ifBlank { "Choose company" }
+                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (newCompany != null) {
+                    AppField(newCompany.orEmpty(), { newCompany = it }, "New company name",
+                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                    if (typedCo.isNotEmpty() && companyByName(state.companies, typedCo) != null)
+                        Text("$typedCo is already in your list, so the contact goes there.", style = MaterialTheme.typography.bodySmall, color = x.muted)
+                }
+                if (noCompany) Text("Pick or add a company so Raw Data can be created for this contact.", style = MaterialTheme.typography.bodySmall, color = x.muted)
                 AppField(c.phone, { c = c.copy(phone = it) }, "Phone", keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone))
                 AppField(c.email, { c = c.copy(email = it.trim()) }, "Company email", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
                 emailProblem(c.email)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -1733,24 +1774,45 @@ private fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClo
         },
         confirmButton = {
             TextButton(
-                enabled = c.name.isNotBlank() && emailProblem(c.email) == null,
+                enabled = c.name.isNotBlank() && emailProblem(c.email) == null && !(isNew && noCompany),
                 onClick = {
-                    val toSave = c
+                    var toSave = c
                     val creating = isNew
+                    val coName = typedCo
                     onClose()
                     state.task {
+                        var co = state.companies.firstOrNull { it.id == toSave.companyId }
+                        var added = false
+                        if (coName.isNotEmpty()) {
+                            co = companyByName(state.companies, coName)
+                            if (co == null) {
+                                val id = state.api.addCompany(coName)
+                                val list = state.api.companies()
+                                state.companies.clear(); state.companies.addAll(list)
+                                co = state.companies.firstOrNull { it.id == id } ?: Company(id, coName)
+                                added = true
+                            }
+                            toSave = toSave.copy(companyId = co.id)
+                        }
                         state.api.saveContact(toSave, creating)
                         val people = state.api.contacts()
                         state.contacts.clear(); state.contacts.addAll(people)
-                        val co = state.companies.firstOrNull { it.id == toSave.companyId }
-                        if (creating && co != null && co.crmAccountNo.isBlank()) state.toast("${toSave.name.trim()} added. Raw Data is now on the list for ${co.name}.")
+                        if (creating && co != null && co.crmAccountNo.isBlank()) {
+                            val extra = if (added) " with new company ${co.name}" else ""
+                            state.toast("${toSave.name.trim()} added$extra. Raw Data is now on the list for ${co.name}.")
+                        }
                     }
                 },
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
-    if (picking) CompanyPicker(state, onPick = { c = c.copy(companyId = it.id); picking = false }, onDismiss = { picking = false })
+    if (picking) CompanyPicker(
+        state,
+        onPick = { c = c.copy(companyId = it.id); newCompany = null; picking = false },
+        onDismiss = { picking = false },
+        onNew = { name -> c = c.copy(companyId = null); newCompany = name; picking = false },
+    )
 }
 
 // ---------------- Email templates ----------------
@@ -1929,9 +1991,10 @@ fun EmailDialog(state: AppState, draft: EmailDraft) {
 }
 
 @Composable
-private fun CompanyPicker(state: AppState, onPick: (Company) -> Unit, onDismiss: () -> Unit) {
+private fun CompanyPicker(state: AppState, onPick: (Company) -> Unit, onDismiss: () -> Unit, onNew: ((String) -> Unit)? = null) {
     var query by remember { mutableStateOf("") }
     val list = state.companies.filter { it.name.contains(query.trim(), true) }
+    val canAdd = onNew != null && query.isNotBlank() && companyByName(state.companies, query) == null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Choose company") },
@@ -1940,6 +2003,22 @@ private fun CompanyPicker(state: AppState, onPick: (Company) -> Unit, onDismiss:
                 AppField(query, { query = it }, "Search", leading = Icons.Filled.Search)
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    if (canAdd) item {
+                        Text(
+                            "+ Add \"${query.trim()}\" as a new company",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth().clickable { onNew!!(query.trim()) }.padding(vertical = 10.dp),
+                        )
+                    }
+                    if (onNew != null && query.isBlank()) item {
+                        Text(
+                            "Not in your list? Type its name to add it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalExtra.current.muted,
+                            modifier = Modifier.padding(vertical = 6.dp),
+                        )
+                    }
                     items(list, key = { it.id }) { co ->
                         Text(
                             co.name,
