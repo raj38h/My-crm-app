@@ -22,6 +22,13 @@ export interface Company {
   rawDataNo: string
   /** Day the Raw Data was filed (yyyy-mm-dd, local); filled by the database when the status becomes Sent. */
   rawDataSentAt?: string
+  /** Where the company is (for the map); null when not set. */
+  lat?: number | null
+  lng?: number | null
+  /** What the account uses today from competitors (free text). Never in the CRM, exports or Raw Data. */
+  compCameras?: string
+  compTelecom?: string
+  compAccess?: string
 }
 
 export interface Contact {
@@ -58,6 +65,11 @@ export interface Visit {
   department: string
   /** Set when the visit is in the CRM as an Event. */
   crmEventId: string
+  /** When Raj tapped Check in / Check out (ISO time). Saved on their own (setCheck), never with the plan. */
+  checkinAt?: string | null
+  checkoutAt?: string | null
+  /** The next action is done. Saved on its own (setNextDone), never with the plan. */
+  nextDone?: boolean
 }
 
 export interface Profile { empId: string; ownerName: string; quarter: string; claudeUrl?: string }
@@ -74,6 +86,13 @@ export interface VisitRow {
   phone: string
   department: string
   crmEventId?: string
+  // Read for the timeline, next actions and search; the sheets and the CRM to-dos don't use them.
+  id?: string
+  nextAction?: string
+  nextDate?: string
+  nextDone?: boolean
+  checkinAt?: string | null
+  checkoutAt?: string | null
 }
 
 /** Same options, same order, as "Activity Types" on CRM Events, so each visit maps 1:1. */
@@ -99,6 +118,7 @@ export function emptyCompany(): Company {
     id: '', name: '', customerType: 'New', contactName: '', designation: '', consultant: '', crmAccountNo: '',
     industry: '', subIndustry: '', annualRevenue: null, employees: null, cin: '', gstin: '', monthPlan: '', sr: null,
     website: '', ownership: '', city: '', pincode: '', rawDataStatus: '', rawDataNo: '',
+    lat: null, lng: null, compCameras: '', compTelecom: '', compAccess: '',
   }
 }
 
@@ -121,6 +141,7 @@ export function companyFromJson(o: any): Company {
     gstin: s(o.gstin), monthPlan: s(o.month_plan), sr: n(o.sr), website: s(o.website), ownership: s(o.ownership),
     city: s(o.city), pincode: s(o.pincode), rawDataStatus: s(o.raw_data_status), rawDataNo: s(o.raw_data_no),
     rawDataSentAt: o.raw_data_sent_at ? todayIso(new Date(o.raw_data_sent_at)) : '',
+    lat: n(o.lat), lng: n(o.lng), compCameras: s(o.comp_cameras), compTelecom: s(o.comp_telecom), compAccess: s(o.comp_access),
   }
 }
 
@@ -135,6 +156,7 @@ export function visitFromJson(o: any): Visit {
     consultant: s(o.consultant), status: s(o.status), feedback: s(o.feedback), nextAction: s(o.next_action),
     nextDate: s(o.next_date), contactPhone: s(o.contact_phone), contactEmail: s(o.contact_email),
     department: s(o.department), crmEventId: s(o.crm_event_id),
+    checkinAt: o.checkin_at ?? null, checkoutAt: o.checkout_at ?? null, nextDone: o.next_done === true,
   }
 }
 
@@ -145,6 +167,7 @@ export function visitToJson(v: Visit, planDate: string, seq: number) {
     consultant: v.consultant, status: v.status, feedback: v.feedback, next_action: v.nextAction, next_date: v.nextDate,
     contact_phone: v.contactPhone, contact_email: v.contactEmail, department: v.department,
     // crm_event_id is never sent: only the CRM run sets it, so a save from an old copy can't wipe it.
+    // checkin_at, checkout_at and next_done aren't sent either: they are saved on their own, so a plan save can't wipe them.
   }
 }
 
@@ -335,4 +358,124 @@ export function fillFromPhone(c: Contact, p: PhoneContact, companies: Company[])
     else newCompany = p.company.trim()
   }
   return { contact: out, newCompany }
+}
+
+/** Competitor notes on a company, as "Cameras: X · Telecom: Y"; '' when none. */
+export function competitorText(c: Company): string {
+  return [['Cameras', c.compCameras], ['Telecom', c.compTelecom], ['Access control', c.compAccess]]
+    .filter(([, v]) => v?.trim()).map(([k, v]) => `${k}: ${v!.trim()}`).join(' · ')
+}
+
+export const hasCompetitorInfo = (c: Company) => competitorText(c) !== ''
+
+/** The WhatsApp thank-you after a visit. Always editable before it opens. */
+export function thankYouText(firstName: string, company: string, ownerName: string): string {
+  const hi = firstName.trim() ? `Hi ${firstName.trim()},` : 'Hi,'
+  const at = company.trim() ? ` at ${company.trim()}` : ''
+  const out = `${hi} thank you for your time today. It was good to meet you${at}. I'll stay in touch on the next steps.`
+  return ownerName.trim() ? `${out}\n\nRegards,\n${ownerName.trim()}` : out
+}
+
+/** A phone number for wa.me: digits, with 91 in front of a 10-digit Indian number; '' when too short. */
+export function waNumber(phone: string): string {
+  const d = phone.replace(/\D/g, '')
+  if (d.length < 10) return ''
+  if (d.length === 10) return '91' + d
+  if (d.length === 11 && d.startsWith('0')) return '91' + d.slice(1)
+  return d
+}
+
+/** "Mr. Ravi Kumar" -> "Ravi" */
+export const firstName = (name: string) => name.trim().replace(/^(mr|ms|mrs|dr)\.?\s+/i, '').split(/\s+/)[0] ?? ''
+
+export interface NextAction<V> { visit: V; overdue: boolean }
+
+/** Promises still open (next action typed, not done), soonest first, undated last. */
+export function openNextActions<V extends { nextAction?: string; nextDate?: string; nextDone?: boolean }>(visits: V[], today: string): NextAction<V>[] {
+  return visits.filter(v => (v.nextAction ?? '').trim() && !v.nextDone)
+    .map(v => ({ visit: v, overdue: !!v.nextDate && v.nextDate < today }))
+    .sort((a, b) => {
+      const x = a.visit.nextDate ?? '', y = b.visit.nextDate ?? ''
+      return x && y ? x.localeCompare(y) : x ? -1 : y ? 1 : 0
+    })
+}
+
+// ---------------- Deals and quotes (Raj's own tracking; never in the CRM) ----------------
+
+export const DEAL_CATEGORIES = ['Cameras', 'Telecom', 'Access control', 'Other']
+export const DEAL_STAGES = ['Interested', 'Demo', 'Quote', 'Won', 'Lost']
+export const QUOTE_STATUSES = ['Sent', 'Revised', 'Won', 'Lost']
+const CLOSED = new Set(['Won', 'Lost'])
+
+export interface Opportunity {
+  id: string; companyId: string; category: string; product: string; value: number | null
+  stage: string; expectedClose: string; notes: string
+}
+
+export interface Quote {
+  id: string; companyId: string | null; companyName: string; opportunityId: string | null
+  quoteDate: string; quoteNo: string; products: string; value: number | null; status: string
+  followUp: string; notes: string; source: string; needsReview: boolean
+}
+
+export const emptyDeal = (companyId: string): Opportunity =>
+  ({ id: '', companyId, category: '', product: '', value: null, stage: 'Interested', expectedClose: '', notes: '' })
+
+export const emptyQuote = (companyId: string | null, today: string): Quote => ({
+  id: '', companyId, companyName: '', opportunityId: null, quoteDate: today, quoteNo: '', products: '', value: null,
+  status: 'Sent', followUp: '', notes: '', source: 'manual', needsReview: false,
+})
+
+export function dealFromJson(o: any): Opportunity {
+  return {
+    id: o.id, companyId: o.company_id, category: s(o.category), product: s(o.product), value: n(o.value),
+    stage: s(o.stage) || 'Interested', expectedClose: s(o.expected_close), notes: s(o.notes),
+  }
+}
+
+export function dealToJson(d: Opportunity) {
+  return {
+    company_id: d.companyId, category: d.category, product: d.product.trim(), value: d.value, stage: d.stage,
+    expected_close: d.expectedClose || null, notes: d.notes.trim(),
+  }
+}
+
+export function quoteFromJson(o: any): Quote {
+  return {
+    id: o.id, companyId: o.company_id ?? null, companyName: s(o.company_name), opportunityId: o.opportunity_id ?? null,
+    quoteDate: s(o.quote_date), quoteNo: s(o.quote_no), products: s(o.products), value: n(o.value), status: s(o.status) || 'Sent',
+    followUp: s(o.follow_up), notes: s(o.notes), source: s(o.source) || 'manual', needsReview: o.needs_review === true,
+  }
+}
+
+/** What the app writes for a quote. source/source_key are left alone on edits, so a mail-added quote stays matched. */
+export function quoteToJson(q: Quote) {
+  return {
+    company_id: q.companyId, company_name: q.companyName.trim(), opportunity_id: q.opportunityId, quote_date: q.quoteDate,
+    quote_no: q.quoteNo.trim(), products: q.products.trim(), value: q.value, status: q.status, follow_up: q.followUp || null,
+    notes: q.notes.trim(), needs_review: q.needsReview,
+  }
+}
+
+export const isOpenDeal = (d: Opportunity) => !CLOSED.has(d.stage)
+
+/** Total value of deals still open (not Won or Lost). */
+export const openDealsValue = (deals: Opportunity[]) => deals.filter(isOpenDeal).reduce((t, d) => t + (d.value ?? 0), 0)
+
+/** A sent quote whose follow-up day has come. */
+export const followUpDue = (q: Quote, today: string) => !!q.followUp && q.followUp <= today && (q.status === 'Sent' || q.status === 'Revised')
+
+/** ₹ amount in Indian grouping: 1250000 -> "₹12,50,000". */
+export const rupees = (v: number | null) => (v === null ? '' : '₹' + Math.round(v).toLocaleString('en-IN'))
+
+export interface Photo { id: string; visitId: string; companyId: string | null; path: string; createdAt: string }
+
+export const photoFromJson = (o: any): Photo =>
+  ({ id: o.id, visitId: o.visit_id, companyId: o.company_id ?? null, path: s(o.path), createdAt: s(o.created_at) })
+
+/** "10:42" from an ISO time, in this device's time zone. */
+export function clockTime(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }

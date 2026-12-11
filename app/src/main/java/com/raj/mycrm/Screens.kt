@@ -49,7 +49,12 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.History
@@ -123,19 +128,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val dayFormat = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+internal val dayFormat = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
 
-private val pill = RoundedCornerShape(50)
+internal val pill = RoundedCornerShape(50)
 
 // ---------------- Shared pieces ----------------
 
 @Composable
-private fun Busy(state: AppState) {
+internal fun Busy(state: AppState) {
     if (state.busy) LinearProgressIndicator(
         Modifier.fillMaxWidth().height(3.dp),
         color = MaterialTheme.colorScheme.primary,
@@ -144,13 +150,13 @@ private fun Busy(state: AppState) {
 }
 
 @Composable
-private fun heroBrush(): Brush {
+internal fun heroBrush(): Brush {
     val x = LocalExtra.current
     return Brush.linearGradient(listOf(x.heroStart, x.heroEnd))
 }
 
 @Composable
-private fun HeroIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+internal fun HeroIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
         Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -159,7 +165,7 @@ private fun HeroIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** Plain top bar for inner screens: back button, title and an optional subtitle. */
 @Composable
-private fun InnerBar(title: String, subtitle: String? = null, onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) {
+internal fun InnerBar(title: String, subtitle: String? = null, onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -175,7 +181,7 @@ private fun InnerBar(title: String, subtitle: String? = null, onBack: (() -> Uni
 }
 
 @Composable
-private fun AppField(
+internal fun AppField(
     value: String,
     onChange: (String) -> Unit,
     label: String,
@@ -210,7 +216,7 @@ private fun AppField(
  * A saved value that isn't on the list stays as it is until another option is picked.
  */
 @Composable
-private fun ChoiceField(value: String, onChange: (String) -> Unit, label: String, options: List<String>) {
+internal fun ChoiceField(value: String, onChange: (String) -> Unit, label: String, options: List<String>) {
     var open by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf<String?>(null) }
     val shown = matchOption(options, value) ?: value
@@ -243,7 +249,7 @@ private fun ChoiceField(value: String, onChange: (String) -> Unit, label: String
 }
 
 @Composable
-private fun NumberBadge(n: Int, size: Int = 34) {
+internal fun NumberBadge(n: Int, size: Int = 34) {
     Box(
         Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
         contentAlignment = Alignment.Center,
@@ -253,7 +259,7 @@ private fun NumberBadge(n: Int, size: Int = 34) {
 }
 
 @Composable
-private fun Initials(name: String) {
+internal fun Initials(name: String) {
     val x = LocalExtra.current
     val letters = name.split(" ", ".", "-").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
     Box(
@@ -263,7 +269,7 @@ private fun Initials(name: String) {
 }
 
 @Composable
-private fun TypeTag(type: String) {
+internal fun TypeTag(type: String) {
     val x = LocalExtra.current
     val isNew = type == "New"
     Text(
@@ -279,7 +285,7 @@ private fun TypeTag(type: String) {
 
 /** A small coloured label, e.g. "In CRM" or "Over 3 days". */
 @Composable
-private fun StatusTag(text: String, color: Color, solid: Boolean = false) {
+internal fun StatusTag(text: String, color: Color, solid: Boolean = false) {
     Text(
         text,
         style = MaterialTheme.typography.labelSmall,
@@ -444,6 +450,10 @@ fun PlanScreen(state: AppState) {
                                 color = Color.White.copy(alpha = 0.85f),
                                 modifier = Modifier.weight(1f),
                             )
+                            HeroIcon(Icons.Filled.Search, "Search everything") { state.go(Screen.Search) }
+                            Spacer(Modifier.width(8.dp))
+                            HeroIcon(Icons.Filled.Map, "Map") { state.go(Screen.Map) }
+                            Spacer(Modifier.width(8.dp))
                             HeroIcon(Icons.Filled.History, "History") { state.openHistory() }
                             Spacer(Modifier.width(8.dp))
                             HeroIcon(Icons.AutoMirrored.Filled.Logout, "Sign out") {
@@ -582,6 +592,14 @@ fun PlanScreen(state: AppState) {
                     Text("Add new company \"${query.trim()}\"")
                 }
             }
+            if (query.isNotBlank() && !exact) item {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    LookAlike(similarCompanies(query, state.companies).take(3)) { co ->
+                        if (!state.isSelected(co)) state.toggle(co)
+                        query = ""
+                    }
+                }
+            }
             if (state.companies.isEmpty() && !state.busy) item {
                 EmptyState("No companies yet", "Tap the building icon above to add companies or paste your whole list.")
             }
@@ -593,7 +611,7 @@ fun PlanScreen(state: AppState) {
 }
 
 @Composable
-private fun EmptyState(title: String, body: String) {
+internal fun EmptyState(title: String, body: String) {
     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
@@ -821,7 +839,7 @@ private fun StageChips(selected: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+internal fun SectionLabel(text: String) {
     Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = LocalExtra.current.muted)
 }
 
@@ -839,12 +857,17 @@ fun CompaniesScreen(state: AppState) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
     var addingContact by remember { mutableStateOf<Contact?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    val q = query.trim()
+    fun inFilter(c: Company, f: String) = when (f) {
+        "All" -> true
+        "No A/C ID" -> c.crmAccountNo.isBlank()
+        "Has competitor info" -> c.hasCompetitorInfo
+        else -> rawDataState(c, state.contactsFor(c.id)) == f
+    }
     val filtered = state.companies.filter { c ->
-        c.name.contains(query.trim(), ignoreCase = true) && when (filter) {
-            "All" -> true
-            "No A/C ID" -> c.crmAccountNo.isBlank()
-            else -> rawDataState(c, state.contactsFor(c.id)) == filter
-        }
+        (c.name.contains(q, ignoreCase = true) || c.compCameras.contains(q, true) || c.compTelecom.contains(q, true) || c.compAccess.contains(q, true)) &&
+            inFilter(c, filter)
     }
 
     Scaffold(
@@ -852,8 +875,19 @@ fun CompaniesScreen(state: AppState) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             InnerBar("Companies", "${state.companies.size} saved", onBack = null) {
-                IconButton(onClick = { exporting = true }) { Icon(Icons.Filled.Download, "Download sheets") }
-                IconButton(onClick = { pasting = true }) { Icon(Icons.Filled.ContentPaste, "Paste list") }
+                IconButton(onClick = { state.go(Screen.Search) }) { Icon(Icons.Filled.Search, "Search everything") }
+                IconButton(onClick = { state.go(Screen.Map) }) { Icon(Icons.Filled.Map, "Map") }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                    androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Deals and quotes") }, leadingIcon = { Icon(Icons.Filled.Work, null) },
+                            onClick = { menu = false; state.go(Screen.Deals) })
+                        DropdownMenuItem(text = { Text("Download Excel") }, leadingIcon = { Icon(Icons.Filled.Download, null) },
+                            onClick = { menu = false; exporting = true })
+                        DropdownMenuItem(text = { Text("Paste company list") }, leadingIcon = { Icon(Icons.Filled.ContentPaste, null) },
+                            onClick = { menu = false; pasting = true })
+                    }
+                }
             }
         },
         floatingActionButton = {
@@ -872,10 +906,8 @@ fun CompaniesScreen(state: AppState) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                COMPANY_FILTERS.forEach { f ->
-                    val n = if (f == "All") state.companies.size else state.companies.count {
-                        if (f == "No A/C ID") it.crmAccountNo.isBlank() else rawDataState(it, state.contactsFor(it.id)) == f
-                    }
+                (COMPANY_FILTERS + "Has competitor info").forEach { f ->
+                    val n = state.companies.count { inFilter(it, f) }
                     FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text("$f · $n") }, shape = pill)
                 }
             }
@@ -889,6 +921,7 @@ fun CompaniesScreen(state: AppState) {
                 }
                 items(filtered, key = { it.id }) { c ->
                     Surface(
+                        onClick = { state.openTimeline(c.id) },
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, x.border),
@@ -909,6 +942,10 @@ fun CompaniesScreen(state: AppState) {
                                         Text(sub, style = MaterialTheme.typography.bodySmall, color = x.muted, maxLines = 1)
                                     }
                                 }
+                                if (c.hasCompetitorInfo) Text(
+                                    "Uses " + c.competitorSummary(), style = MaterialTheme.typography.bodySmall,
+                                    color = x.sunset, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             IconButton(onClick = { addingContact = Contact("", c.id, "", "", "") }) {
                                 Icon(Icons.Filled.PersonAdd, "Add contact", tint = MaterialTheme.colorScheme.primary)
@@ -923,76 +960,7 @@ fun CompaniesScreen(state: AppState) {
     }
 
     editing?.let { start ->
-        var c by remember(start) { mutableStateOf(start) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(if (isNew) "Add company" else "Edit company") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppField(c.name, { c = c.copy(name = it) }, "Company name")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("New", "Existing").forEach { t ->
-                            FilterChip(selected = c.customerType == t, onClick = { c = c.copy(customerType = t) }, label = { Text(t) }, shape = pill)
-                        }
-                    }
-                    AppField(c.contactName, { c = c.copy(contactName = it) }, "Contact person")
-                    ChoiceField(c.designation, { c = c.copy(designation = it) }, "Designation", CONTACT_TITLES)
-                    AppField(c.consultant, { c = c.copy(consultant = it) }, "Consultant / project")
-                    AppField(c.crmAccountNo, { c = c.copy(crmAccountNo = it) }, "CRM account ID (ACC…)",
-                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
-                    AppField(c.industry, { c = c.copy(industry = it) }, "Industry")
-                    AppField(c.subIndustry, { c = c.copy(subIndustry = it) }, "Sub-industry", singleLine = false)
-                    AppField(c.cin, { c = c.copy(cin = it) }, "CIN",
-                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
-                    AppField(c.gstin, { c = c.copy(gstin = it) }, "GSTIN",
-                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
-                    Text("Ownership", style = MaterialTheme.typography.labelMedium, color = x.muted)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OWNERSHIP_TYPES.forEach { t ->
-                            FilterChip(selected = c.ownership == t, onClick = { c = c.copy(ownership = if (c.ownership == t) "" else t) },
-                                label = { Text(t.lowercase().replaceFirstChar { it.uppercase() }) }, shape = pill)
-                        }
-                    }
-                    AppField(c.annualRevenue?.toString() ?: "", { t -> c = c.copy(annualRevenue = t.filter { it.isDigit() }.take(15).toLongOrNull()) }, "Annual revenue (INR)",
-                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    AppField(c.employees?.toString() ?: "", { t -> c = c.copy(employees = t.filter { it.isDigit() }.take(7).toIntOrNull()) }, "Number of employees",
-                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    AppField(c.website, { c = c.copy(website = it) }, "Website", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                    AppField(c.city, { c = c.copy(city = it) }, "City",
-                        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
-                    AppField(c.pincode, { c = c.copy(pincode = it.filter { ch -> ch.isDigit() }.take(6)) }, "PIN code",
-                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    if (c.crmAccountNo.isBlank()) {
-                        val missing = rawDataMissing(c, if (isNew) emptyList() else state.contactsFor(c.id))
-                        Text(
-                            when {
-                                c.rawDataStatus.isNotBlank() -> "CRM Raw Data: ${c.rawDataStatus}${if (c.rawDataNo.isNotBlank()) " (${c.rawDataNo})" else ""}"
-                                missing.isEmpty() -> "Ready for CRM Raw Data"
-                                else -> "For CRM Raw Data, still needed: " + missing.joinToString(", ")
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (missing.isEmpty() || c.rawDataStatus.isNotBlank()) MaterialTheme.colorScheme.primary else x.muted,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = c.name.isNotBlank(),
-                    onClick = {
-                        val toSave = c
-                        val creating = isNew
-                        editing = null
-                        state.task {
-                            state.api.saveCompany(toSave, creating)
-                            val list = state.api.companies()
-                            state.companies.clear(); state.companies.addAll(list)
-                        }
-                    },
-                ) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
-        )
+        CompanyDialog(state, start, isNew, onClose = { editing = null })
     }
 
     addingContact?.let { start ->
@@ -1090,6 +1058,93 @@ fun CompaniesScreen(state: AppState) {
     }
 }
 
+@Composable
+internal fun CompanyDialog(state: AppState, start: Company, isNew: Boolean, onClose: () -> Unit) {
+    val x = LocalExtra.current
+    var c by remember(start) { mutableStateOf(start) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (isNew) "Add company" else "Edit company") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppField(c.name, { c = c.copy(name = it) }, "Company name")
+                if (isNew) LookAlike(similarCompanies(c.name, state.companies).take(3))
+                if (!isNew) TextButton(onClick = { onClose(); state.openTimeline(c.id) }) {
+                    Icon(Icons.Filled.Timeline, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Account timeline")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("New", "Existing").forEach { t ->
+                        FilterChip(selected = c.customerType == t, onClick = { c = c.copy(customerType = t) }, label = { Text(t) }, shape = pill)
+                    }
+                }
+                AppField(c.contactName, { c = c.copy(contactName = it) }, "Contact person")
+                ChoiceField(c.designation, { c = c.copy(designation = it) }, "Designation", CONTACT_TITLES)
+                AppField(c.consultant, { c = c.copy(consultant = it) }, "Consultant / project")
+                AppField(c.crmAccountNo, { c = c.copy(crmAccountNo = it) }, "CRM account ID (ACC…)",
+                    keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                AppField(c.industry, { c = c.copy(industry = it) }, "Industry")
+                AppField(c.subIndustry, { c = c.copy(subIndustry = it) }, "Sub-industry", singleLine = false)
+                AppField(c.cin, { c = c.copy(cin = it) }, "CIN",
+                    keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                AppField(c.gstin, { c = c.copy(gstin = it) }, "GSTIN",
+                    keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                Text("Ownership", style = MaterialTheme.typography.labelMedium, color = x.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OWNERSHIP_TYPES.forEach { t ->
+                        FilterChip(selected = c.ownership == t, onClick = { c = c.copy(ownership = if (c.ownership == t) "" else t) },
+                            label = { Text(t.lowercase().replaceFirstChar { it.uppercase() }) }, shape = pill)
+                    }
+                }
+                AppField(c.annualRevenue?.toString() ?: "", { t -> c = c.copy(annualRevenue = t.filter { it.isDigit() }.take(15).toLongOrNull()) }, "Annual revenue (INR)",
+                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+                AppField(c.employees?.toString() ?: "", { t -> c = c.copy(employees = t.filter { it.isDigit() }.take(7).toIntOrNull()) }, "Number of employees",
+                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+                AppField(c.website, { c = c.copy(website = it) }, "Website", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                AppField(c.city, { c = c.copy(city = it) }, "City",
+                    keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                AppField(c.pincode, { c = c.copy(pincode = it.filter { ch -> ch.isDigit() }.take(6)) }, "PIN code",
+                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+                LocationEditor(c.lat, c.lng) { la, ln -> c = c.copy(lat = la, lng = ln) }
+                Text("What they use today", style = MaterialTheme.typography.labelMedium, color = x.muted)
+                AppField(c.compCameras, { c = c.copy(compCameras = it) }, "Competitor – Cameras")
+                AppField(c.compTelecom, { c = c.copy(compTelecom = it) }, "Competitor – Telecom")
+                AppField(c.compAccess, { c = c.copy(compAccess = it) }, "Competitor – Access control")
+                if (c.crmAccountNo.isBlank()) {
+                    val missing = rawDataMissing(c, if (isNew) emptyList() else state.contactsFor(c.id))
+                    Text(
+                        when {
+                            c.rawDataStatus.isNotBlank() -> "CRM Raw Data: ${c.rawDataStatus}${if (c.rawDataNo.isNotBlank()) " (${c.rawDataNo})" else ""}"
+                            missing.isEmpty() -> "Ready for CRM Raw Data"
+                            else -> "For CRM Raw Data, still needed: " + missing.joinToString(", ")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (missing.isEmpty() || c.rawDataStatus.isNotBlank()) MaterialTheme.colorScheme.primary else x.muted,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = c.name.isNotBlank(),
+                onClick = {
+                    val toSave = c
+                    val creating = isNew
+                    onClose()
+                    state.task {
+                        state.api.saveCompany(toSave, creating)
+                        val list = state.api.companies()
+                        state.companies.clear(); state.companies.addAll(list)
+                    }
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+
 // ---------------- Daily report: what happened at each visit ----------------
 
 
@@ -1182,6 +1237,7 @@ fun ReportScreen(state: AppState) {
                         onChange = { if (i < state.visits.size) state.visits[i] = it },
                         onEmail = { state.emailVisit(v) },
                         onSpeak = { speak(i) },
+                        extra = { ReportExtras(state, i, v) },
                     )
                 }
             }
@@ -1198,6 +1254,7 @@ private fun ReportCard(
     onChange: (Visit) -> Unit,
     onEmail: () -> Unit,
     onSpeak: () -> Unit,
+    extra: @Composable () -> Unit = {},
 ) {
     val x = LocalExtra.current
     Surface(
@@ -1285,6 +1342,7 @@ private fun ReportCard(
                     IconButton(onClick = onSpeak) { Icon(Icons.Filled.Mic, "Speak the feedback", tint = MaterialTheme.colorScheme.primary) }
                 },
             )
+            extra()
         }
     }
 }
@@ -1548,6 +1606,13 @@ fun AssistantScreen(state: AppState) {
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Raj's own promises from visit reports: kept apart from the CRM to-dos, their count and notifications.
+                val next = if (state.rowsLoaded) openNextActions(state.allRows, LocalDate.now()) else emptyList()
+                if (next.isNotEmpty()) {
+                    item(key = "h-next") { SectionLabel("Next actions (${next.size})") }
+                    items(next, key = { "n-" + it.row.id.ifBlank { it.row.companyName + it.row.date } }) { NextActionCard(state, it) }
+                    item(key = "h-crm") { Column(Modifier.padding(top = 8.dp)) { SectionLabel("CRM to-dos") } }
+                }
                 TodoKind.entries.forEach { kind ->
                     val list = todos.filter { it.kind == kind }
                     if (list.isEmpty()) return@forEach
@@ -1685,7 +1750,7 @@ fun ContactsScreen(state: AppState) {
     }
 
     editing?.let { start ->
-        ContactDialog(state, start, isNew, onClose = { editing = null }, onDelete = { deleting = start; editing = null })
+        ContactDialog(state, start, isNew, onClose = { editing = null }, onDelete = { deleting = it; editing = null })
     }
 
     deleting?.let { c ->
@@ -1707,40 +1772,127 @@ fun ContactsScreen(state: AppState) {
 }
 
 @Composable
-private fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClose: () -> Unit, onDelete: () -> Unit = {}) {
+internal fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClose: () -> Unit, onDelete: ((Contact) -> Unit)? = null) {
     val x = LocalExtra.current
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var c by remember(start) { mutableStateOf(start) }
+    // "Open" on a duplicate switches the form to editing that contact.
+    var creating by remember(start) { mutableStateOf(isNew) }
     var picking by remember(start) { mutableStateOf(false) }
     // A company typed in that isn't in the app yet; it is added on Save.
     var newCompany by remember(start) { mutableStateOf<String?>(null) }
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val uri = res.data?.data ?: return@rememberLauncherForActivityResult
-        val picked = try { PhoneContacts.read(context, uri) } catch (e: Exception) { null }
-        if (picked == null) { state.toast("Couldn't read that contact"); return@rememberLauncherForActivityResult }
-        val (filled, co) = fillFromPhone(c, picked, state.companies)
+    // The website on a scanned card, kept for a new company added on Save.
+    var cardWebsite by remember(start) { mutableStateOf("") }
+    var scanMenu by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    var cardFile by remember { mutableStateOf<java.io.File?>(null) }
+
+    fun fill(p: PhoneContact) {
+        val (filled, co) = fillFromPhone(c, p, state.companies)
         // While a new company is being typed, the phone's company doesn't replace it.
         c = if (newCompany != null) filled.copy(companyId = null) else filled
         if (newCompany == null && co.isNotBlank()) newCompany = co
     }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val uri = res.data?.data ?: return@rememberLauncherForActivityResult
+        val picked = try { PhoneContacts.read(context, uri) } catch (e: Exception) { null }
+        if (picked == null) { state.toast("Couldn't read that contact"); return@rememberLauncherForActivityResult }
+        fill(picked)
+    }
+    // Business card: the photo is read on the phone and deleted; it is never uploaded.
+    fun readCard(uri: android.net.Uri, temp: java.io.File?) {
+        scanning = true
+        scope.launch {
+            try {
+                val text = CardScan.readText(context, uri)
+                val card = parseCard(text)
+                if (card.name.isBlank() && card.phones.isEmpty() && card.emails.isEmpty()) state.toast("Couldn't read the card. Try a sharper photo.")
+                else {
+                    val hadNewCompany = newCompany != null
+                    fill(card.toPhoneContact())
+                    if (!hadNewCompany && newCompany != null) cardWebsite = card.website
+                }
+            } catch (e: Exception) {
+                state.toast("Couldn't read the card")
+            } finally {
+                temp?.delete()
+                scanning = false
+            }
+        }
+    }
+    val cardCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = cardFile
+        cardFile = null
+        if (ok && f != null && f.length() > 0) readCard(android.net.Uri.fromFile(f), f) else f?.delete()
+    }
+    val cardGallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) readCard(uri, null) }
+
     val typedCo = newCompany?.trim().orEmpty()
     val noCompany = if (newCompany == null) c.companyId == null else typedCo.isEmpty()
+    val effectiveCompanyId = if (newCompany != null) companyByName(state.companies, typedCo)?.id else c.companyId
+    val dups = findDuplicateContacts(c.copy(companyId = effectiveCompanyId), state.contacts, state.companies)
+    val lookAlike = if (typedCo.isNotEmpty() && companyByName(state.companies, typedCo) == null) similarCompanies(typedCo, state.companies).take(3) else emptyList()
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (isNew) "Add contact" else "Edit contact") },
+        title = { Text(if (creating) "Add contact" else "Edit contact") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (isNew) {
-                    OutlinedButton(
-                        onClick = {
-                            try { importer.launch(PhoneContacts.pickIntent()) } catch (e: ActivityNotFoundException) { state.toast("No contacts app on this phone") }
-                        },
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Filled.Contacts, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Import from phone")
+                if (creating) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                try { importer.launch(PhoneContacts.pickIntent()) } catch (e: ActivityNotFoundException) { state.toast("No contacts app on this phone") }
+                            },
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Filled.Contacts, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Import from phone", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Box(Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { scanMenu = true },
+                                enabled = !scanning,
+                                shape = MaterialTheme.shapes.small,
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (scanning) "Reading…" else "Scan card", maxLines = 1)
+                            }
+                            androidx.compose.material3.DropdownMenu(expanded = scanMenu, onDismissRequest = { scanMenu = false }) {
+                                DropdownMenuItem(text = { Text("Take photo") }, onClick = {
+                                    scanMenu = false
+                                    val (f, uri) = Photos.cameraFile(context, "card")
+                                    cardFile = f
+                                    try { cardCamera.launch(uri) } catch (e: Exception) { f.delete(); cardFile = null; state.toast("No camera app on this phone") }
+                                })
+                                DropdownMenuItem(text = { Text("From gallery") }, onClick = {
+                                    scanMenu = false
+                                    try { cardGallery.launch("image/*") } catch (e: Exception) { state.toast("No gallery app on this phone") }
+                                })
+                            }
+                        }
+                    }
+                }
+                if (dups.isNotEmpty()) Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = x.sun.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, x.sunset.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(start = 10.dp, top = 6.dp, bottom = 6.dp)) {
+                        Text("Possible duplicate", style = MaterialTheme.typography.labelLarge, color = x.sunset)
+                        dups.take(4).forEach { d ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(duplicateText(d, state.companyName(d.contact.companyId)), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { c = d.contact; creating = false; newCompany = null; cardWebsite = "" }) { Text("Open") }
+                            }
+                        }
                     }
                 }
                 AppField(c.name, { c = c.copy(name = it) }, "Name")
@@ -1762,23 +1914,25 @@ private fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClo
                         keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
                     if (typedCo.isNotEmpty() && companyByName(state.companies, typedCo) != null)
                         Text("$typedCo is already in your list, so the contact goes there.", style = MaterialTheme.typography.bodySmall, color = x.muted)
+                    LookAlike(lookAlike) { co -> c = c.copy(companyId = co.id); newCompany = null; cardWebsite = "" }
                 }
                 if (noCompany) Text("Pick or add a company so Raw Data can be created for this contact.", style = MaterialTheme.typography.bodySmall, color = x.muted)
                 AppField(c.phone, { c = c.copy(phone = it) }, "Phone", keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone))
                 AppField(c.email, { c = c.copy(email = it.trim()) }, "Company email", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
                 emailProblem(c.email)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                if (!isNew) TextButton(onClick = onDelete) {
+                if (!creating && onDelete != null) TextButton(onClick = { onDelete(c) }) {
                     Text("Delete contact", color = MaterialTheme.colorScheme.error)
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = c.name.isNotBlank() && emailProblem(c.email) == null && !(isNew && noCompany),
+                enabled = c.name.isNotBlank() && emailProblem(c.email) == null && !(creating && noCompany),
                 onClick = {
                     var toSave = c
-                    val creating = isNew
+                    val isCreate = creating
                     val coName = typedCo
+                    val website = cardWebsite
                     onClose()
                     state.task {
                         var co = state.companies.firstOrNull { it.id == toSave.companyId }
@@ -1787,6 +1941,7 @@ private fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClo
                             co = companyByName(state.companies, coName)
                             if (co == null) {
                                 val id = state.api.addCompany(coName)
+                                if (website.isNotBlank()) state.api.setWebsite(id, website)
                                 val list = state.api.companies()
                                 state.companies.clear(); state.companies.addAll(list)
                                 co = state.companies.firstOrNull { it.id == id } ?: Company(id, coName)
@@ -1794,25 +1949,42 @@ private fun ContactDialog(state: AppState, start: Contact, isNew: Boolean, onClo
                             }
                             toSave = toSave.copy(companyId = co.id)
                         }
-                        state.api.saveContact(toSave, creating)
+                        state.api.saveContact(toSave, isCreate)
                         val people = state.api.contacts()
                         state.contacts.clear(); state.contacts.addAll(people)
-                        if (creating && co != null && co.crmAccountNo.isBlank()) {
+                        if (isCreate && co != null && co.crmAccountNo.isBlank()) {
                             val extra = if (added) " with new company ${co.name}" else ""
                             state.toast("${toSave.name.trim()} added$extra. Raw Data is now on the list for ${co.name}.")
                         }
                     }
                 },
-            ) { Text("Save") }
+            ) { Text(if (dups.isNotEmpty()) "Save anyway" else "Save") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
     if (picking) CompanyPicker(
         state,
-        onPick = { c = c.copy(companyId = it.id); newCompany = null; picking = false },
+        onPick = { c = c.copy(companyId = it.id); newCompany = null; cardWebsite = ""; picking = false },
         onDismiss = { picking = false },
         onNew = { name -> c = c.copy(companyId = null); newCompany = name; picking = false },
     )
+}
+
+/** "Looks like: X, Y" under a new company name, with a Use button for each when [onUse] is given. */
+@Composable
+internal fun LookAlike(list: List<Company>, onUse: ((Company) -> Unit)? = null) {
+    if (list.isEmpty()) return
+    val x = LocalExtra.current
+    Column {
+        Text("Looks like: " + list.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodySmall, color = x.sunset)
+        if (onUse != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            list.forEach { co ->
+                TextButton(onClick = { onUse(co) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Use ${co.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
 }
 
 // ---------------- Email templates ----------------
@@ -1991,9 +2163,10 @@ fun EmailDialog(state: AppState, draft: EmailDraft) {
 }
 
 @Composable
-private fun CompanyPicker(state: AppState, onPick: (Company) -> Unit, onDismiss: () -> Unit, onNew: ((String) -> Unit)? = null) {
-    var query by remember { mutableStateOf("") }
-    val list = state.companies.filter { it.name.contains(query.trim(), true) }
+internal fun CompanyPicker(state: AppState, onPick: (Company) -> Unit, onDismiss: () -> Unit, onNew: ((String) -> Unit)? = null, initial: String = "") {
+    var query by remember { mutableStateOf(initial) }
+    // No name contains the text: show look-alikes instead (e.g. "Acme Pvt Ltd" finds "Acme Private Limited").
+    val list = state.companies.filter { it.name.contains(query.trim(), true) }.ifEmpty { similarCompanies(query, state.companies) }
     val canAdd = onNew != null && query.isNotBlank() && companyByName(state.companies, query) == null
     AlertDialog(
         onDismissRequest = onDismiss,

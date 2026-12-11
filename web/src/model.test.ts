@@ -49,3 +49,56 @@ test('fillFromPhone fills empty fields only and skips personal email', () => {
   assert.equal(fillFromPhone(blank, { ...p, title: 'Boss' }, [acme]).contact.designation, '')
   assert.equal(cleanPhone('098220 12345'), '09822012345')
 })
+
+import { competitorText, dealToJson, emptyDeal, emptyQuote, firstName, followUpDue, openDealsValue, openNextActions, quoteToJson, rupees, thankYouText, visitFromJson, visitToJson, waNumber } from './model.ts'
+
+test('thank-you text and WhatsApp numbers', () => {
+  assert.equal(thankYouText('Ravi', 'Acme Systems', 'Sam Owner'),
+    "Hi Ravi, thank you for your time today. It was good to meet you at Acme Systems. I'll stay in touch on the next steps.\n\nRegards,\nSam Owner")
+  assert.equal(thankYouText('', 'Acme', ''), "Hi, thank you for your time today. It was good to meet you at Acme. I'll stay in touch on the next steps.")
+  assert.equal(waNumber('98220 12345'), '919822012345')
+  assert.equal(waNumber('098220-12345'), '919822012345')
+  assert.equal(waNumber('+91 98220 12345'), '919822012345')
+  assert.equal(waNumber('+44 7700 900123'), '447700900123')
+  assert.equal(waNumber('12345'), '')
+  assert.equal(firstName('Mr. Ravi Kumar'), 'Ravi')
+  assert.equal(firstName(''), '')
+})
+
+test('open next actions: not done, soonest first, undated last, overdue flagged', () => {
+  const list = openNextActions([
+    { id: '1', nextAction: 'Send quote', nextDate: '2026-12-20' },
+    { id: '2', nextAction: 'Call back', nextDate: '' },
+    { id: '3', nextAction: 'Demo', nextDate: '2026-12-05' },
+    { id: '4', nextAction: 'Done one', nextDate: '2026-12-01', nextDone: true },
+    { id: '5', nextAction: '  ', nextDate: '2026-12-01' },
+  ], '2026-12-11')
+  assert.deepEqual(list.map(x => [x.visit.id, x.overdue]), [['3', true], ['1', false], ['2', false]])
+})
+
+test('visitToJson never sends check-in times or next_done; visitFromJson reads them', () => {
+  const v = visitFromJson({ id: 'v1', company_name: 'Acme', next_action: 'Call', next_date: '2026-12-15', next_done: true, checkin_at: '2026-12-11T05:12:00Z', checkout_at: null })
+  assert.equal(v.nextDone, true)
+  assert.equal(v.checkinAt, '2026-12-11T05:12:00Z')
+  const o = visitToJson(v, '2026-12-11', 1) as Record<string, unknown>
+  assert.equal(o.next_action, 'Call')
+  assert.equal(o.next_date, '2026-12-15')
+  for (const k of ['checkin_at', 'checkout_at', 'next_done', 'crm_event_id']) assert.ok(!(k in o), k)
+})
+
+test('competitors, deals and quotes', () => {
+  const c = { ...acme, compCameras: 'Brand X NVRs', compAccess: ' ' }
+  assert.equal(competitorText(c), 'Cameras: Brand X NVRs')
+  assert.equal(competitorText(acme), '')
+  const deals = [{ ...emptyDeal('c1'), value: 100000 }, { ...emptyDeal('c1'), value: 50000, stage: 'Won' }, { ...emptyDeal('c1'), value: 25000, stage: 'Demo' }]
+  assert.equal(openDealsValue(deals), 125000)
+  assert.equal(rupees(1250000), '₹12,50,000')
+  assert.equal(dealToJson(emptyDeal('c1')).expected_close, null)
+  const q = { ...emptyQuote('c1', '2026-12-01'), followUp: '2026-12-10' }
+  assert.ok(followUpDue(q, '2026-12-11'))
+  assert.ok(!followUpDue({ ...q, status: 'Won' }, '2026-12-11'))
+  assert.ok(!followUpDue({ ...q, followUp: '2026-12-12' }, '2026-12-11'))
+  const json = quoteToJson(q) as Record<string, unknown>
+  assert.equal(json.follow_up, '2026-12-10')
+  assert.ok(!('source_key' in json))
+})

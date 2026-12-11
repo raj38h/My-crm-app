@@ -31,7 +31,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Templates, Report, History, Assistant }
+enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Templates, Report, History, Assistant, Map, Deals, Search, Timeline }
+
+/** Screens opened on top of the others; Back returns to where they were opened from. */
+val STACKED = setOf(Screen.Map, Screen.Deals, Screen.Search, Screen.Timeline)
 
 /** All app state in one place, so the screens stay simple. */
 class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private val context: Context) {
@@ -94,10 +97,102 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         }
     }
 
-    private suspend fun refreshRows() {
+    suspend fun refreshRows() {
         val rows = api.allVisits()
         allRows.clear(); allRows.addAll(rows)
         rowsLoaded = true
+    }
+
+    // ---------- Map, deals, quotes, search, timeline ----------
+
+    private val backStack = mutableListOf<Screen>()
+
+    /** Opens a stacked screen (map, deals, search, timeline). */
+    fun go(s: Screen) {
+        if (screen != s) backStack += screen
+        screen = s
+    }
+
+    fun back() {
+        screen = backStack.removeLastOrNull() ?: Screen.Plan
+    }
+
+    /** The company shown on the Timeline screen. */
+    var timelineCompanyId by mutableStateOf<String?>(null)
+
+    fun openTimeline(companyId: String) {
+        timelineCompanyId = companyId
+        go(Screen.Timeline)
+    }
+
+    val deals = mutableStateListOf<Deal>()
+    val quotes = mutableStateListOf<Quote>()
+    var trackingLoaded by mutableStateOf(false)
+
+    fun loadTracking() = task {
+        val d = api.deals()
+        val q = api.quotes()
+        deals.clear(); deals.addAll(d)
+        quotes.clear(); quotes.addAll(q)
+        trackingLoaded = true
+    }
+
+    /** Adds a company to today's plan (opening today's saved plan first) and shows the Plan screen. */
+    fun addToPlan(c: Company) = task {
+        val now = LocalDate.now()
+        if (date != now) {
+            date = now
+            today = now
+            val saved = api.visitsFor(now.toString())
+            visits.clear(); visits.addAll(saved)
+            savedCount = saved.size
+            daySaved = saved.size
+        }
+        if (!isSelected(c)) toggle(c)
+        backStack.clear()
+        screen = Screen.Plan
+        toast("${c.name} is on today's plan")
+    }
+
+    /** Saves the check-in or check-out time of a report visit now (or clears it). Not part of any report or export. */
+    fun setCheck(i: Int, field: String, clear: Boolean = false) {
+        val v = visits.getOrNull(i) ?: return
+        if (v.id.isBlank()) return
+        val iso = if (clear) null else java.time.OffsetDateTime.now().withNano(0).toString()
+        task {
+            api.setCheck(v.id, field, iso)
+            val j = visits.indexOfFirst { it.id == v.id }
+            if (j >= 0) visits[j] = if (field == "checkin_at") visits[j].copy(checkinAt = iso ?: "") else visits[j].copy(checkoutAt = iso ?: "")
+        }
+    }
+
+    /** Marks a next action done and refreshes the list. */
+    fun markNextDone(visitId: String) = task {
+        api.setNextDone(visitId, true)
+        refreshRows()
+    }
+
+    /** Opens WhatsApp with a message ready; Raj presses Send there. */
+    fun openWhatsApp(number: String, text: String) {
+        val uri = android.net.Uri.parse("https://wa.me/$number?text=" + android.net.Uri.encode(text))
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            toast("Couldn't open WhatsApp")
+        }
+    }
+
+    fun openUrl(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            toast("No app can open this link")
+        }
+    }
+
+    suspend fun reloadCompaniesNow() {
+        val list = api.companies()
+        companies.clear(); companies.addAll(list)
     }
 
     fun contactsFor(companyId: String?) = contacts.filter { it.companyId != null && it.companyId == companyId }
@@ -204,6 +299,7 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         refreshRows()
         val list2 = try { api.templates() } catch (e: ApiException) { emptyList() }
         templates.clear(); templates.addAll(list2)
+        profile = try { api.profile() } catch (e: ApiException) { profile }
         handleOpen()
     }
 
@@ -524,6 +620,7 @@ fun App(api: SupabaseApi, open: String? = null, onState: (AppState) -> Unit = {}
     }
 
     BackHandler(enabled = state.screen != Screen.Plan && state.screen != Screen.Login) {
+        if (state.screen in STACKED) { state.back(); return@BackHandler }
         state.screen = when {
             state.screen == Screen.Review && state.reviewingReport -> Screen.Report
             state.screen == Screen.Review -> Screen.Details
@@ -537,6 +634,10 @@ fun App(api: SupabaseApi, open: String? = null, onState: (AppState) -> Unit = {}
         Screen.Review -> ReviewScreen(state)
         Screen.Report -> ReportScreen(state)
         Screen.History -> HistoryScreen(state)
+        Screen.Map -> MapScreen(state)
+        Screen.Deals -> DealsScreen(state)
+        Screen.Search -> SearchScreen(state)
+        Screen.Timeline -> TimelineScreen(state)
         Screen.Plan, Screen.Companies, Screen.Contacts, Screen.Templates, Screen.Assistant -> TabsShell(state)
     }
     state.emailDraft?.let { EmailDialog(state, it) }
