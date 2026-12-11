@@ -63,4 +63,14 @@ class GeoTest {
         assertEquals("https://www.google.com/maps/dir/?api=1&destination=15.491200,73.827100", directionsUrl(15.4912, 73.8271))
         assertEquals("15.49120, 73.82710", formatLatLng(15.4912, 73.8271))
     }
+
+    @Test
+    fun keepsPinsToGoa() {
+        assertTrue(inGoa(15.364466, 73.939253)) // Verna
+        assertTrue(inGoa(15.6841, 73.796153)) // Tuem
+        assertFalse(inGoa(17.03, 73.4)) // Lote, Maharashtra
+        assertFalse(inGoa(19.07, 72.88)) // Mumbai
+        assertFalse(inGoa(15.85, 74.5)) // Belagavi
+        assertFalse(inGoa(14.8, 74.13)) // Karwar
+    }
 }

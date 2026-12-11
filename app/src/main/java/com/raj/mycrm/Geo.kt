@@ -39,6 +39,19 @@ fun parseLatLng(text: String): LatLng? {
         ?: firstValid(t, Regex("^$NUM\\s*(?:,|\\s)\\s*$NUM$"))
 }
 
+/** Company pins must be in Goa (Raj's area). A box around the state; same as geo.ts and the DB check. */
+object GoaBounds {
+    const val SOUTH = 14.85
+    const val NORTH = 15.82
+    const val WEST = 73.65
+    const val EAST = 74.35
+}
+
+fun inGoa(lat: Double, lng: Double): Boolean =
+    lat in GoaBounds.SOUTH..GoaBounds.NORTH && lng in GoaBounds.WEST..GoaBounds.EAST
+
+const val OUTSIDE_GOA = "That place is outside Goa. Pins are for Goa only."
+
 /** "15.49120, 73.82710" for showing a saved location. */
 fun formatLatLng(lat: Double, lng: Double): String = "%.5f, %.5f".format(java.util.Locale.ROOT, lat, lng)
 

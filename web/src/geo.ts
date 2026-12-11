@@ -42,6 +42,14 @@ export const latLngText = (p: LatLng) => `${p.lat.toFixed(5)}, ${p.lng.toFixed(5
 /** Google Maps directions to a point (opens the Maps app on a phone). */
 export const directionsUrl = (lat: number, lng: number) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
 
+/** Company pins must be in Goa (Raj's area). A box around the state; same as Geo.kt and the DB check. */
+export const GOA_BOUNDS = { south: 14.85, north: 15.82, west: 73.65, east: 74.35 }
+
+export const inGoa = (p: LatLng) =>
+  p.lat >= GOA_BOUNDS.south && p.lat <= GOA_BOUNDS.north && p.lng >= GOA_BOUNDS.west && p.lng <= GOA_BOUNDS.east
+
+export const OUTSIDE_GOA = "That place is outside Goa. Pins are for Goa only."
+
 /** Where the map starts: Goa. */
 export const GOA: LatLng = { lat: 15.4, lng: 73.95 }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { directionsUrl, fitWithin, isShortMapLink, parseLatLng } from './geo.ts'
+import { directionsUrl, fitWithin, inGoa, isShortMapLink, parseLatLng } from './geo.ts'
 
 test('parseLatLng reads Google Maps links, geo: and plain coordinates', () => {
   assert.deepEqual(parseLatLng('https://www.google.com/maps/place/X/@15.49,73.82,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d15.4912!4d73.8271'), { lat: 15.4912, lng: 73.8271 })
@@ -32,4 +32,14 @@ test('directions link and photo size', () => {
   assert.deepEqual(fitWithin(800, 600, 1600), { w: 800, h: 600 })
   assert.deepEqual(fitWithin(1600, 1600, 1600), { w: 1600, h: 1600 })
   assert.deepEqual(fitWithin(4032, 1, 1600), { w: 1600, h: 1 })
+})
+
+test('inGoa keeps pins to Goa', () => {
+  assert.ok(inGoa({ lat: 15.364466, lng: 73.939253 })) // Verna
+  assert.ok(inGoa({ lat: 15.6841, lng: 73.796153 })) // Tuem
+  assert.ok(inGoa({ lat: 15.0, lng: 74.1 })) // Canacona side
+  assert.ok(!inGoa({ lat: 17.03, lng: 73.4 })) // Lote, Maharashtra
+  assert.ok(!inGoa({ lat: 19.07, lng: 72.88 })) // Mumbai
+  assert.ok(!inGoa({ lat: 15.85, lng: 74.5 })) // Belagavi
+  assert.ok(!inGoa({ lat: 14.8, lng: 74.13 })) // Karwar
 })

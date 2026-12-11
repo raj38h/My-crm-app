@@ -138,6 +138,7 @@ fun LocationEditor(lat: Double?, lng: Double?, onChange: (Double?, Double?) -> U
             val loc = try { Locations.current(context) } catch (e: Exception) { null }
             working = false
             if (loc == null) note = "Couldn't get your location. Turn on location and try again."
+            else if (!inGoa(loc.latitude, loc.longitude)) note = "You're outside Goa right now. Pins are for Goa only."
             else { onChange(loc.latitude, loc.longitude); note = null; text = "" }
         }
     }
@@ -150,6 +151,7 @@ fun LocationEditor(lat: Double?, lng: Double?, onChange: (Double?, Double?) -> U
         if (t.isBlank()) { note = null; return }
         val p = parseLatLng(t)
         when {
+            p != null && !inGoa(p.lat, p.lng) -> note = OUTSIDE_GOA
             p != null -> { onChange(p.lat, p.lng); note = null }
             isShortMapsLink(t) -> {
                 working = true
@@ -159,7 +161,8 @@ fun LocationEditor(lat: Double?, lng: Double?, onChange: (Double?, Double?) -> U
                     val q = long?.let { parseLatLng(it) }
                     working = false
                     if (text != t) return@launch
-                    if (q != null) { onChange(q.lat, q.lng); note = null }
+                    if (q != null && !inGoa(q.lat, q.lng)) note = OUTSIDE_GOA
+                    else if (q != null) { onChange(q.lat, q.lng); note = null }
                     else note = "Couldn't read a location from that link. Open it in Maps, drop a pin, and share or copy that."
                 }
             }

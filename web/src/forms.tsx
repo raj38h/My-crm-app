@@ -2,7 +2,7 @@ import { useState } from 'react'
 import * as api from './api.ts'
 import { fillFromCard, parseCard } from './card.ts'
 import { findDuplicateContacts, similarCompanies, type Duplicate } from './dupes.ts'
-import { isShortMapLink, latLngText, parseLatLng } from './geo.ts'
+import { inGoa, isShortMapLink, latLngText, OUTSIDE_GOA, parseLatLng } from './geo.ts'
 import {
   CONTACT_DEPARTMENTS, CONTACT_TITLES, OWNERSHIP_TYPES, companyByName, emailProblem, emptyCompany, fillFromPhone, rawDataMissing,
   type Company, type Contact, type PhoneContact,
@@ -38,6 +38,7 @@ function LocationField({ c, setC }: { c: Company; setC: (f: (c: Company) => Comp
     if (isShortMapLink(t)) { setMsg("Short links can't be read in the browser: open it, then copy the long link from the address bar (or use the phone app)."); return }
     const p = parseLatLng(t)
     if (!p) { setMsg('No location found in that. Paste a Google Maps link or "lat, lng".'); return }
+    if (!inGoa(p)) { setMsg(OUTSIDE_GOA); return }
     setMsg('')
     setC(x => ({ ...x, lat: p.lat, lng: p.lng }))
   }
@@ -45,7 +46,11 @@ function LocationField({ c, setC }: { c: Company; setC: (f: (c: Company) => Comp
     if (!navigator.geolocation) { setMsg("This browser can't share your location."); return }
     setMsg('Finding your location…')
     navigator.geolocation.getCurrentPosition(
-      pos => { const p = { lat: pos.coords.latitude, lng: pos.coords.longitude }; setText(latLngText(p)); setMsg(''); setC(x => ({ ...x, ...p })) },
+      pos => {
+        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+        if (!inGoa(p)) { setMsg("You're outside Goa right now. Pins are for Goa only."); return }
+        setText(latLngText(p)); setMsg(''); setC(x => ({ ...x, ...p }))
+      },
       e => setMsg(`Couldn't get your location. ${e.message}`.trim()),
       { enableHighAccuracy: true, timeout: 15000 },
     )
