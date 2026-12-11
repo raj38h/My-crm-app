@@ -49,7 +49,7 @@ class AssistantTest {
 
     @Test
     fun rawDataPerContactNewestFirstAndLate() {
-        val d = LocalDate::parse
+        val d = { s: String -> LocalDate.parse(s) }
         val ppl = listOf(
             Contact("x1", "d", "Old one", "IT HEAD", "1", "x1@delta.in", createdAt = d("2026-12-05")),
             Contact("x2", "d", "New one", "", "1", "x2@delta.in", createdAt = d("2026-12-10")),
@@ -75,7 +75,7 @@ class AssistantTest {
 
     @Test
     fun approvalLateAfterThreeDays() {
-        val d = LocalDate::parse
+        val d = { s: String -> LocalDate.parse(s) }
         val t = Assistant.todos(listOf(sent.copy(rawDataSentAt = d("2026-12-06")), Company("e", "Eps", rawDataStatus = "Sent", rawDataSentAt = d("2026-12-10"))), emptyList(), emptyList(), d("2026-12-11"))
         assertEquals(
             listOf("Raw Data RD9 · filed 06-12-26, 5 days" to true, "Raw Data sent · filed 10-12-26, 1 day" to false),
