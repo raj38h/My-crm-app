@@ -30,7 +30,21 @@ data class Company(
     val rawDataNo: String = "",
     /** Day the Raw Data was filed (local time); filled by the database when the status becomes Sent. */
     val rawDataSentAt: LocalDate? = null,
+    /** Where the company is (WGS84), for the map; null when not set. */
+    val lat: Double? = null,
+    val lng: Double? = null,
+    /** What the account uses today per product line (free text). Never in the exports or Raw Data. */
+    val compCameras: String = "",
+    val compTelecom: String = "",
+    val compAccess: String = "",
 ) {
+    val hasLocation get() = lat != null && lng != null
+    val hasCompetitorInfo get() = compCameras.isNotBlank() || compTelecom.isNotBlank() || compAccess.isNotBlank()
+
+    /** "Cameras: X · Telecom: Y" for the filled competitor fields. */
+    fun competitorSummary(): String = listOf("Cameras" to compCameras, "Telecom" to compTelecom, "Access" to compAccess)
+        .filter { it.second.isNotBlank() }.joinToString(" · ") { "${it.first}: ${it.second.trim()}" }
+
     companion object {
         fun fromJson(o: JSONObject) = Company(
             id = o.getString("id"),
@@ -55,6 +69,11 @@ data class Company(
             rawDataStatus = o.str("raw_data_status"),
             rawDataSentAt = localDay(o.str("raw_data_sent_at")),
             rawDataNo = o.str("raw_data_no"),
+            lat = o.dbl("lat"),
+            lng = o.dbl("lng"),
+            compCameras = o.str("comp_cameras"),
+            compTelecom = o.str("comp_telecom"),
+            compAccess = o.str("comp_access"),
         )
     }
 }
@@ -80,6 +99,12 @@ data class Visit(
     val crmEventId: String = "",
     /** Database row id; blank for a visit not saved yet. */
     val id: String = "",
+    /** Check-in / check-out times (ISO) and whether the next action is done. Read only: PATCHed directly, never by a plan save. */
+    val checkinAt: String = "",
+    val checkoutAt: String = "",
+    val nextDone: Boolean = false,
+    /** The day of the visit (yyyy-mm-dd), when read from the database. */
+    val planDate: String = "",
 ) {
     fun toJson(planDate: String, seq: Int): JSONObject = JSONObject().apply {
         put("plan_date", planDate)
@@ -100,6 +125,7 @@ data class Visit(
         put("contact_email", contactEmail)
         put("department", department)
         // crm_event_id is never sent: only the CRM run sets it, so a save from an old copy can't wipe it.
+        // checkin_at, checkout_at and next_done are never sent either: they are PATCHed on their own.
     }
 
     companion object {
@@ -130,6 +156,10 @@ data class Visit(
             department = o.str("department"),
             crmEventId = o.str("crm_event_id"),
             id = o.str("id"),
+            checkinAt = o.str("checkin_at"),
+            checkoutAt = o.str("checkout_at"),
+            nextDone = o.optBoolean("next_done", false),
+            planDate = o.str("plan_date"),
         )
     }
 }
@@ -188,6 +218,9 @@ val VISIT_STAGES = listOf(
 
 /** Like optString, but a SQL null becomes "" instead of the text "null". */
 fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key)
+
+/** A nullable number column: null when missing or SQL null. */
+fun JSONObject.dbl(key: String): Double? = if (!has(key) || isNull(key)) null else optDouble(key).takeIf { !it.isNaN() }
 
 val OWNERSHIP_TYPES = listOf("PRIVATE", "PUBLIC", "GOVERNMENT", "OTHER")
 

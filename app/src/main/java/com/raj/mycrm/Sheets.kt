@@ -5,7 +5,10 @@ import java.time.format.DateTimeFormatter
 
 data class Profile(val empId: String = "", val ownerName: String = "", val quarter: String = "", val claudeUrl: String = "")
 
-data class VisitRow(val date: LocalDate, val companyId: String?, val companyName: String, val stage: String, val contact: String, val designation: String, val status: String = "", val feedback: String = "", val phone: String = "", val department: String = "", val crmEventId: String = "")
+data class VisitRow(val date: LocalDate, val companyId: String?, val companyName: String, val stage: String, val contact: String, val designation: String, val status: String = "", val feedback: String = "", val phone: String = "", val department: String = "", val crmEventId: String = "",
+    // App-only tracking (next actions, timeline, search); the sheets never read these.
+    val id: String = "", val nextAction: String = "", val nextDate: String = "", val nextDone: Boolean = false,
+    val checkinAt: String = "", val checkoutAt: String = "")
 
 /** Builds Raj's two report sheets from the app's data. */
 object Sheets {
