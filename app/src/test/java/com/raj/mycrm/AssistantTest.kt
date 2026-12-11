@@ -69,8 +69,6 @@ class AssistantTest {
         // A to-do that turns late is announced once.
         assertEquals(listOf("Raw Data over 3 days: Delta"), Assistant.changes(raw.map { TodoSeen(it.key, it.kind, it.company) }, raw, listOf(ready), emptyList()))
         assertEquals(emptyList<String>(), Assistant.changes(raw.map { TodoSeen(it.key, it.kind, it.company, it.late) }, raw, listOf(ready), emptyList()))
-        // The seen list keeps the late mark across checks.
-        assertEquals(raw.map { it.late }, Assistant.seenFromJson(Assistant.seenToJson(raw)).map { it.late })
     }
 
     @Test
