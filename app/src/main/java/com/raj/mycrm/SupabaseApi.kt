@@ -308,6 +308,37 @@ class SupabaseApi(context: Context) {
         return (0 until arr.length()).map { Visit.fromJson(arr.getJSONObject(it)) }
     }
 
+    // ---------- System integrators (kept apart from customers; never the CRM) ----------
+
+    suspend fun integrators(): List<Integrator> {
+        val arr = JSONArray(request("GET", "/rest/v1/system_integrators?select=*&order=company.asc,contact_name.asc"))
+        return (0 until arr.length()).map { Integrator.fromJson(arr.getJSONObject(it)) }
+    }
+
+    suspend fun saveIntegrator(i: Integrator) {
+        val o = i.toJson().put("updated_at", java.time.OffsetDateTime.now().toString())
+        if (i.id.isBlank()) request("POST", "/rest/v1/system_integrators", o.toString())
+        else request("PATCH", "/rest/v1/system_integrators?id=eq.${i.id}", o.toString())
+    }
+
+    suspend fun deleteIntegrator(id: String) {
+        request("DELETE", "/rest/v1/system_integrators?id=eq.$id")
+    }
+
+    suspend fun siMeetings(): List<SiMeeting> {
+        val arr = JSONArray(request("GET", "/rest/v1/si_meetings?select=*&order=met_on.desc,created_at.desc"))
+        return (0 until arr.length()).map { SiMeeting.fromJson(arr.getJSONObject(it)) }
+    }
+
+    suspend fun saveSiMeeting(m: SiMeeting) {
+        if (m.id.isBlank()) request("POST", "/rest/v1/si_meetings", m.toJson().toString())
+        else request("PATCH", "/rest/v1/si_meetings?id=eq.${m.id}", m.toJson().toString())
+    }
+
+    suspend fun deleteSiMeeting(id: String) {
+        request("DELETE", "/rest/v1/si_meetings?id=eq.$id")
+    }
+
     suspend fun deals(): List<Deal> {
         val arr = JSONArray(request("GET", "/rest/v1/opportunities?select=*&order=created_at.desc"))
         return (0 until arr.length()).map { Deal.fromJson(arr.getJSONObject(it)) }

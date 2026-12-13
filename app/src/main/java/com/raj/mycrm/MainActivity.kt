@@ -31,10 +31,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Templates, Report, History, Assistant, Map, Deals, Search, Timeline }
+enum class Screen { Login, Plan, Details, Review, Companies, Contacts, Templates, Report, History, Assistant, Map, Deals, Search, Timeline, Integrators }
 
 /** Screens opened on top of the others; Back returns to where they were opened from. */
-val STACKED = setOf(Screen.Map, Screen.Deals, Screen.Search, Screen.Timeline)
+val STACKED = setOf(Screen.Map, Screen.Deals, Screen.Search, Screen.Timeline, Screen.Integrators)
 
 /** All app state in one place, so the screens stay simple. */
 class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private val context: Context) {
@@ -136,6 +136,21 @@ class AppState(val api: SupabaseApi, private val scope: CoroutineScope, private 
         quotes.clear(); quotes.addAll(q)
         trackingLoaded = true
     }
+
+    // System integrators: their own list, apart from companies and contacts.
+    val integrators = mutableStateListOf<Integrator>()
+    val siMeetings = mutableStateListOf<SiMeeting>()
+    var integratorsLoaded by mutableStateOf(false)
+
+    suspend fun reloadIntegratorsNow() {
+        val l = api.integrators()
+        val m = api.siMeetings()
+        integrators.clear(); integrators.addAll(l)
+        siMeetings.clear(); siMeetings.addAll(m)
+        integratorsLoaded = true
+    }
+
+    fun loadIntegrators() = task { reloadIntegratorsNow() }
 
     /** Adds a company to today's plan (opening today's saved plan first) and shows the Plan screen. */
     fun addToPlan(c: Company) = task {
@@ -636,6 +651,7 @@ fun App(api: SupabaseApi, open: String? = null, onState: (AppState) -> Unit = {}
         Screen.History -> HistoryScreen(state)
         Screen.Map -> MapScreen(state)
         Screen.Deals -> DealsScreen(state)
+        Screen.Integrators -> IntegratorsScreen(state)
         Screen.Search -> SearchScreen(state)
         Screen.Timeline -> TimelineScreen(state)
         Screen.Plan, Screen.Companies, Screen.Contacts, Screen.Templates, Screen.Assistant -> TabsShell(state)

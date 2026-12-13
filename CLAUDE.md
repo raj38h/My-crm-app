@@ -64,6 +64,7 @@ supabase/migrations/ schema, in order
   - `visits`: plan_date, seq, company, stage, meeting_time, contact fields, report fields (status, feedback, contact_phone, contact_email, department), crm_event_id
   - `profile`: emp_id, owner_name, quarter
   - `email_templates`: name, subject, body (filled blanks: {name} {first name} {company} {designation} {date} {stage}; Gmail opens with it, Raj presses Send)
+  - `system_integrators` (+ `si_meetings` log): Raj's SI partners, kept apart from companies/contacts. Never in the CRM, Raw Data, events, Excel or the Assistant.
 - To change the schema, add `supabase/migrations/<timestamp>_<name>.sql` (idempotent: `add column if not exists`), run it in the dashboard SQL editor, then push the code.
 - Email confirmation is on for sign-up.
 - Saving a plan or report updates that day's visit rows in place (matched by row id, else company), adds new ones, then deletes dropped ones. It never writes `crm_event_id`: only the CRM run sets it. It also adds the visit's contact to `contacts` (new people only at companies without an A/C ID).

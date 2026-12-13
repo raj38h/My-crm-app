@@ -3,6 +3,9 @@ import {
   type Company, type Contact, type Opportunity, type Photo, type Profile, type Quote, type Visit, type VisitRow,
 } from './model.ts'
 import type { EmailTemplate } from './email.ts'
+import {
+  integratorFromJson, integratorToJson, meetingFromJson, meetingToJson, type Integrator, type SiMeeting,
+} from './si.ts'
 
 const BASE = 'https://xngisheppihkqfvtarxw.supabase.co'
 // Publishable (public) key, same one the Android app ships with.
@@ -296,6 +299,31 @@ export async function saveQuote(q: Quote) {
 }
 
 export async function deleteQuote(id: string) { await req('DELETE', `/rest/v1/quotes?id=eq.${id}`) }
+
+// ---------------- System integrators (kept apart from customers; never in the CRM) ----------------
+
+export async function integrators(): Promise<Integrator[]> {
+  return (await req('GET', '/rest/v1/system_integrators?select=*&order=company.asc,contact_name.asc')).map(integratorFromJson)
+}
+
+export async function saveIntegrator(i: Integrator) {
+  const o = { ...integratorToJson(i), updated_at: new Date().toISOString() }
+  if (!i.id) await req('POST', '/rest/v1/system_integrators', o)
+  else await req('PATCH', `/rest/v1/system_integrators?id=eq.${i.id}`, o)
+}
+
+export async function deleteIntegrator(id: string) { await req('DELETE', `/rest/v1/system_integrators?id=eq.${id}`) }
+
+export async function siMeetings(): Promise<SiMeeting[]> {
+  return (await req('GET', '/rest/v1/si_meetings?select=*&order=met_on.desc,created_at.desc')).map(meetingFromJson)
+}
+
+export async function saveSiMeeting(m: SiMeeting) {
+  if (!m.id) await req('POST', '/rest/v1/si_meetings', meetingToJson(m))
+  else await req('PATCH', `/rest/v1/si_meetings?id=eq.${m.id}`, meetingToJson(m))
+}
+
+export async function deleteSiMeeting(id: string) { await req('DELETE', `/rest/v1/si_meetings?id=eq.${id}`) }
 
 // ---------------- Site photos (private Storage bucket "visit-photos") ----------------
 

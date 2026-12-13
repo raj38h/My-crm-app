@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Email
@@ -453,6 +454,8 @@ fun PlanScreen(state: AppState) {
                             HeroIcon(Icons.Filled.Search, "Search everything") { state.go(Screen.Search) }
                             Spacer(Modifier.width(8.dp))
                             HeroIcon(Icons.Filled.Map, "Map") { state.go(Screen.Map) }
+                            Spacer(Modifier.width(8.dp))
+                            HeroIcon(Icons.Filled.Handshake, "System integrators") { state.go(Screen.Integrators) }
                             Spacer(Modifier.width(8.dp))
                             HeroIcon(Icons.Filled.History, "History") { state.openHistory() }
                             Spacer(Modifier.width(8.dp))
@@ -882,6 +885,8 @@ fun CompaniesScreen(state: AppState) {
                     androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Deals and quotes") }, leadingIcon = { Icon(Icons.Filled.Work, null) },
                             onClick = { menu = false; state.go(Screen.Deals) })
+                        DropdownMenuItem(text = { Text("System integrators") }, leadingIcon = { Icon(Icons.Filled.Handshake, null) },
+                            onClick = { menu = false; state.go(Screen.Integrators) })
                         DropdownMenuItem(text = { Text("Download Excel") }, leadingIcon = { Icon(Icons.Filled.Download, null) },
                             onClick = { menu = false; exporting = true })
                         DropdownMenuItem(text = { Text("Paste company list") }, leadingIcon = { Icon(Icons.Filled.ContentPaste, null) },
@@ -1670,7 +1675,15 @@ fun ContactsScreen(state: AppState) {
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { InnerBar("Contacts", "${state.contacts.size} people", onBack = null) },
+        topBar = {
+            InnerBar("Contacts", "${state.contacts.size} people", onBack = null) {
+                TextButton(onClick = { state.go(Screen.Integrators) }) {
+                    Icon(Icons.Filled.Handshake, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("System integrators")
+                }
+            }
+        },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { isNew = true; editing = Contact("", null, "", "", "") },

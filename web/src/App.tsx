@@ -7,6 +7,7 @@ import {
 import { CompanyForm, ContactForm, SimilarHint, saveContactAndCompany } from './forms.tsx'
 import { ContactChips, Field, Initials, Modal, OptionSelect, StageSelect, TypeTag, download, shortDate, type Run, type Say } from './ui.tsx'
 import { DealsView } from './Deals.tsx'
+import { IntegratorsView } from './Integrators.tsx'
 import { SearchView } from './SearchView.tsx'
 import { TimelineModal } from './Timeline.tsx'
 import { VisitPhotos } from './Photos.tsx'
@@ -17,7 +18,7 @@ import { trackerSheet, verticalSheet } from './sheets.ts'
 import { buildXlsx } from './xlsx.ts'
 import { PLACEHOLDERS, fillTemplate, gmailUrl, mailtoUrl, type EmailContext, type EmailTemplate } from './email.ts'
 
-type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts' | 'map' | 'deals' | 'search' | 'templates' | 'assistant'
+type Tab = 'plan' | 'report' | 'history' | 'companies' | 'contacts' | 'map' | 'deals' | 'sis' | 'search' | 'templates' | 'assistant'
 
 // The map (Leaflet) loads only when the Map tab opens.
 const MapView = lazy(() => import('./MapView.tsx').then(m => ({ default: m.MapView })))
@@ -236,7 +237,7 @@ export default function App() {
           <div className="hero-top">
             <div className="brand"><img src="/icon.svg" alt="" /> Visit Plan</div>
             <nav className="tabs">
-              {([['plan', "Today's Plan"], ['report', 'Day report'], ['history', 'History'], ['companies', 'Companies'], ['contacts', 'Contacts'], ['map', 'Map'], ['deals', 'Deals'], ['search', '🔍 Search'], ['templates', 'Templates'], ['assistant', 'Assistant']] as [Tab, string][])
+              {([['plan', "Today's Plan"], ['report', 'Day report'], ['history', 'History'], ['companies', 'Companies'], ['contacts', 'Contacts'], ['map', 'Map'], ['deals', 'Deals'], ['sis', 'System integrators'], ['search', '🔍 Search'], ['templates', 'Templates'], ['assistant', 'Assistant']] as [Tab, string][])
                 .map(([t, label]) => (
                   <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
                     {label}{t === 'assistant' && todos.length > 0 && <span className="count">{todos.length}</span>}
@@ -323,6 +324,7 @@ export default function App() {
           </Suspense>
         )}
         {tab === 'deals' && <DealsView companies={companies} run={run} say={say} />}
+        {tab === 'sis' && <IntegratorsView run={run} say={say} />}
         {tab === 'search' && (
           <SearchView companies={companies} contacts={contacts} visits={allRows ?? []} run={run}
             onCompany={setTimeline} onContact={c => setCtEdit({ c, isNew: false })} />
